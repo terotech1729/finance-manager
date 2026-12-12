@@ -8,7 +8,25 @@ import {
   nextQuarterStart,
   nextQuarterLabel,
   quarterLabel,
+  quarterStart,
+  REGALIA_ISSUE_DATE,
+  REGALIA_5X_CAP_SPEND_INR,
+  REGALIA_SMARTBUY_BONUS_CAP_RP,
+  REGALIA_QUARTER_MILESTONE_INR,
+  REGALIA_QUARTER_VOUCHER_INR,
+  REGALIA_LOUNGE_GATE_INR,
+  REGALIA_LOUNGE_QUARTER_VALUE_INR,
+  REGALIA_WELCOME_SPEND_INR,
+  REGALIA_WELCOME_DAYS,
+  REGALIA_WELCOME_VALUE_INR,
 } from "./cards";
+import {
+  REGALIA_BASE_RP_PER_200,
+  regalia5xBrand,
+  regaliaNoPoints,
+  regaliaSmartBuyKind,
+  smartBuyBonusRp,
+} from "./regalia";
 import { findCashkaro } from "./cashkaro";
 import { findGiftCardDeals, findWelcomeOffer, rankingGiftCardPct, isUnknownGiftCardBrand } from "./stacking";
 import { findRedemption } from "./redemptions";
@@ -83,7 +101,7 @@ function liquidityOf(cardId: string, label: string): "cash" | "flexible" | "lock
   const l = label.toLowerCase();
   if (cardId === "scapia") return l.includes("forex") ? "cash" : "locked"; // 0% forex saving is real cash; coins are locked
   if (cardId === "idfc_indigo") return l.includes("forex") ? "cash" : "locked"; // BluChips travel-locked
-  if (cardId === "amex_gold" || cardId === "amex_plat_travel" || cardId === "amex_mrcc") return "flexible";
+  if (cardId === "amex_gold" || cardId === "amex_plat_travel" || cardId === "amex_mrcc" || cardId === "hdfc_regalia_gold") return "flexible";
   return "cash"; // kiwi (cashable), bob/sbi RP (statement credit), amazon cashback, gift cards, cashkaro, etc.
 }
 
@@ -92,7 +110,7 @@ function liquidityOf(cardId: string, label: string): "cash" | "flexible" | "lock
  * the point value (₹/point), while any fixed ShopWise fee stays constant.
  */
 // Only these cards earn genuinely variable-value POINTS (everything else is cashback/discount/fixed).
-const VARIABLE_POINTS_CARDS = new Set(["amex_gold", "amex_plat_travel", "amex_mrcc", "idfc_indigo", "sbi_simplyclick"]);
+const VARIABLE_POINTS_CARDS = new Set(["amex_gold", "amex_plat_travel", "amex_mrcc", "idfc_indigo", "sbi_simplyclick", "hdfc_regalia_gold"]);
 
 function pointsRange(cardId: string, label: string, totalRewardInr: number, effectivePct: number, amt: number):
   { worstPct: number; typicalPct: number; bestPct: number; currency: string } | null {
@@ -234,6 +252,13 @@ export type RecommendInput = {
   blckYtdSpend?: number; // legacy unused
   hsbcLivePlusYtdSpend?: number;
   livePlusAccelCashbackUsedThisMonth?: number;
+  /** Regalia Gold card-year spend (from issue date). */
+  regaliaYtdSpend?: number;
+  /** Regalia Gold spend this calendar quarter. */
+  regaliaQuarterSpend?: number;
+  regalia5xMonthSpend?: number;
+  regaliaSmartBuyBonusRp?: number;
+  regaliaIssueDate?: string;
   goldThisMonthTxnsAt1k?: number;
   mrccThisCycleTxnsAt1500?: number;
   mrccThisCycleAmount?: number;
@@ -1732,6 +1757,7 @@ function dedupeGiftCardOptions(options: RouteOption[]): RouteOption[] {
 /** Platform / stack family so multiple routes on the same card stay visible. */
 function routeFamilyKey(label: string): string {
   const l = label.toLowerCase();
+  if (/smartbuy/.test(l)) return "smartbuy";
   if (/visa infinite|visa portal|agoda portal|dine with visa|sephora|ajio luxe|ihg|itc|avis|tattva|district play/.test(l)) return "visa-portal";
   if (/agoda/.test(l)) return "agoda";
   if (/booking\.com|booking\.|booking\b/.test(l)) return "booking";
@@ -1785,6 +1811,7 @@ function ytdForCard(cardId: string, input: RecommendInput): number {
     case "idfc_indigo": return input.idfcYtdSpend ?? 0;
     case "bob_eterna": return input.bobYtdSpend ?? 0;
     case "hsbc_live_plus": return input.hsbcLivePlusYtdSpend ?? 0;
+    case "hdfc_regalia_gold": return input.regaliaYtdSpend ?? 0;
     default: return 0;
   }
 }
@@ -2368,6 +2395,194 @@ function buildKiwiOption(input: RecommendInput, amt: number): RouteOption {
     ],
     rationale: `Kiwi scan & pay = 2% instant. ${mileNote}`,
   });
+}
+
+/**
+ * One-off unlocks this Regalia Gold spend completes: the ₹1.5L quarterly voucher, the
+ * ₹60K quarter that buys next quarter's domestic lounges, and the ₹1L/90-day welcome.
+ * Only completing spends score — partial progress is a note, not money. The annual
+ * ₹4L / ₹5L / ₹7.5L milestones are scored by the shared annual-milestone pass.
+ */
+function regaliaUnlocks(input: RecommendInput, amt: number): { inr: number; notes: string[] } {
+  const notes: string[] = [];
+  let total = 0;
+  const q = input.regaliaQuarterSpend ?? 0;
+  const today = parseToday(input);
+
+  if (q < REGALIA_QUARTER_MILESTONE_INR && q + amt >= REGALIA_QUARTER_MILESTONE_INR) {
+    total += REGALIA_QUARTER_VOUCHER_INR;
+    notes.push(`Completes ₹1.5L this quarter → ${inr(REGALIA_QUARTER_VOUCHER_INR)} voucher (claim on SmartBuy within 60 days)`);
+  } else if (q < REGALIA_QUARTER_MILESTONE_INR) {
+    notes.push(`${inr(q + amt)} / ₹1.5L this quarter toward the ${inr(REGALIA_QUARTER_VOUCHER_INR)} voucher`);
+  }
+
+  // A card opened in a quarter's last month gets the next quarter's lounges without the gate.
+  const issue = new Date(`${input.regaliaIssueDate || REGALIA_ISSUE_DATE}T12:00:00`);
+  const exemptNext =
+    quarterStart(issue).getTime() === quarterStart(today).getTime() && issue.getMonth() % 3 === 2;
+  if (!exemptNext && q < REGALIA_LOUNGE_GATE_INR && q + amt >= REGALIA_LOUNGE_GATE_INR) {
+    total += REGALIA_LOUNGE_QUARTER_VALUE_INR;
+    notes.push(`Clears ₹60K this quarter → 3 domestic lounge visits in ${nextQuarterLabel(today)}`);
+  }
+
+  const daysIn = Math.floor((today.getTime() - issue.getTime()) / 86400_000);
+  const ytd = input.regaliaYtdSpend ?? 0;
+  if (daysIn >= 0 && daysIn <= REGALIA_WELCOME_DAYS && ytd < REGALIA_WELCOME_SPEND_INR) {
+    if (ytd + amt >= REGALIA_WELCOME_SPEND_INR) {
+      total += REGALIA_WELCOME_VALUE_INR;
+      notes.push("Completes ₹1L in 90 days → MMT Black + Club Vistara Silver memberships");
+    } else {
+      notes.push(`Welcome: ${inr(ytd + amt)} / ₹1L within 90 days of issue`);
+    }
+  }
+  return { inr: total, notes };
+}
+
+/**
+ * Regalia Gold routes: 5X brands, SmartBuy portal (hotels 10X, flights 5X…), and the
+ * plain 1.25% base. Rates are at the SmartBuy value (₹0.50/RP); Accor transfers roughly
+ * double it, which the redemption range shows.
+ */
+function buildRegaliaOptions(input: RecommendInput, amt: number, isForeign: boolean): RouteOption[] {
+  const ch = input.channel;
+  if (ch === "upi" || ch === "upi_normal" || amt < 1) return [];
+  const merchant = input.merchant || "";
+  const category = input.category || "";
+  const merchName = merchant.trim() || "this merchant";
+  const pv = getCardById("hdfc_regalia_gold")?.pointValue ?? 0.5;
+  const rpToPct = (rpPer200: number) => (rpPer200 / 200) * pv * 100;
+  const basePct = rpToPct(REGALIA_BASE_RP_PER_200);
+  const baseInr = amt * (basePct / 100);
+  const out: RouteOption[] = [];
+
+  const none = regaliaNoPoints(category, merchant);
+  if (none && !isForeign) {
+    out.push(mkOption(amt, {
+      cardId: "hdfc_regalia_gold",
+      label: `Regalia Gold (no points on ${none.split(" (")[0]})`,
+      effectivePct: 0,
+      baseRewardInr: 0,
+      cons: [`HDFC gives no Regalia Gold points on ${none}`, ...(/emi/i.test(none) ? ["EMI also doesn't count toward the ₹60K lounge gate"] : [])],
+      rationale: `Regalia Gold earns nothing on ${none}.`,
+    }));
+    return out;
+  }
+
+  const unlocks = regaliaUnlocks(input, amt);
+  const capNote = /insurance|grocer/i.test(category)
+    ? ["Insurance and grocery earn at most 2,000 RP a month each"]
+    : [];
+  const smartBuyCaveats = [
+    "Compare the SmartBuy price with booking direct — it is sometimes higher",
+    "No Cashkaro on SmartBuy bookings",
+    "Bonus points arrive within 90 working days",
+  ];
+
+  if (isForeign) {
+    out.push(mkOption(amt, {
+      cardId: "hdfc_regalia_gold",
+      label: "Regalia Gold abroad (1.25%)",
+      effectivePct: basePct + (unlocks.inr / amt) * 100,
+      baseRewardInr: baseInr,
+      bonusRewardInr: unlocks.inr,
+      pros: unlocks.notes,
+      cons: ["2% forex markup outweighs the 1.25% base — Scapia / IDFC are 0% forex"],
+      rationale: "Regalia Gold earns its base rate abroad but charges a 2% markup, so it nets negative unless a milestone completes.",
+      steps: ["Pay with Regalia Gold abroad"],
+    }));
+    return out;
+  }
+
+  const brand = regalia5xBrand(merchant, category);
+  if (brand) {
+    const headroom = Math.max(0, REGALIA_5X_CAP_SPEND_INR - (input.regalia5xMonthSpend ?? 0));
+    const at5x = Math.min(amt, headroom);
+    const bonusPct = rpToPct(REGALIA_BASE_RP_PER_200 * 4);
+    const bonusInr = at5x * (bonusPct / 100);
+    const pct = ((baseInr + bonusInr) / amt) * 100;
+    out.push(mkOption(amt, {
+      cardId: "hdfc_regalia_gold",
+      label: at5x < amt
+        ? `Regalia Gold 5X at ${brand} (5X on ${inr(at5x)} ≈ ${pct.toFixed(2)}%)`
+        : `Regalia Gold 5X at ${brand} (6.25%)`,
+      effectivePct: pct + (unlocks.inr / amt) * 100,
+      baseRewardInr: baseInr + bonusInr,
+      bonusRewardInr: unlocks.inr,
+      worstCasePct: basePct,
+      bestCasePct: pct * 2,
+      pros: [
+        `${brand} is a Regalia Gold 5X brand — 25 RP/₹200, online or in-store`,
+        "Accor transfer (2:1) roughly doubles the value",
+        ...unlocks.notes,
+      ],
+      cons: [
+        at5x < amt
+          ? `Only ${inr(headroom)} of this month's 5X allowance (~₹50K) is left — the rest earns 1.25%`
+          : "5X bonus capped at 5,000 RP a month (~₹50K of spend)",
+        "Pay with the card directly — wallet or UPI payments don't get 5X",
+        "Bonus points are posted within 90 days of month-end",
+      ],
+      rationale: `${brand} earns 5X on Regalia Gold when paid with the card directly — about ${pct.toFixed(2)}% at SmartBuy value, ~${(pct * 2).toFixed(1)}% via Accor.`,
+      steps: [`Pay ${inr(amt)} at ${brand} with Regalia Gold (not via a wallet)`, "Minimum ₹150 per transaction"],
+    }));
+    return out;
+  }
+
+  const sb = ch !== "offline_pos" ? regaliaSmartBuyKind(merchant, category) : null;
+  if (sb) {
+    const headroomRp = Math.max(0, REGALIA_SMARTBUY_BONUS_CAP_RP - (input.regaliaSmartBuyBonusRp ?? 0));
+    const bonusRp = Math.min(smartBuyBonusRp(amt, sb.multiple), headroomRp);
+    const bonusInr = bonusRp * pv;
+    const pct = ((baseInr + bonusInr) / amt) * 100;
+    const fullPct = rpToPct(REGALIA_BASE_RP_PER_200 * sb.multiple);
+    const capped = pct < fullPct - 0.05;
+    out.push(mkOption(amt, {
+      cardId: "hdfc_regalia_gold",
+      label: capped
+        ? `HDFC SmartBuy → ${sb.label} on Regalia Gold (${sb.multiple}X partly capped ≈ ${pct.toFixed(2)}%)`
+        : `HDFC SmartBuy → ${sb.label} on Regalia Gold (${sb.multiple}X ≈ ${fullPct.toFixed(2)}%)`,
+      effectivePct: pct + (unlocks.inr / amt) * 100,
+      baseRewardInr: baseInr + bonusInr,
+      bonusRewardInr: unlocks.inr,
+      worstCasePct: basePct,
+      bestCasePct: pct * 2,
+      pros: [
+        `SmartBuy pays ${sb.multiple}X on ${sb.label}`,
+        "Points can pay up to 70% of a later SmartBuy flight or hotel",
+        ...(sb.kind === "flight" ? ["After flying, upload the boarding pass for Boarding Edge (2 free perks a quarter)"] : []),
+        ...unlocks.notes,
+      ],
+      cons: [
+        capped
+          ? `Only ${headroomRp.toLocaleString("en-IN")} RP of this month's 4,000 SmartBuy bonus is left — the rest earns base`
+          : "SmartBuy bonus capped at 4,000 RP a month and 2,000 a day",
+        ...smartBuyCaveats,
+      ],
+      rationale: `Book ${sb.label} through HDFC SmartBuy with Regalia Gold for ${sb.multiple}X — about ${pct.toFixed(2)}% at ₹0.50/RP. Only worth it if SmartBuy's price is close to the cheapest direct or OTA price.`,
+      steps: [
+        "Open offers.smartbuy.hdfc.bank.in and log in with your HDFC mobile number",
+        `Book ${merchName === "this merchant" ? sb.label : merchName} there and pay with Regalia Gold`,
+        ...(sb.kind === "flight" ? ["After the flight: SmartBuy → Regalia Gold Benefits → Boarding Edge → upload boarding pass"] : []),
+      ],
+    }));
+  }
+
+  out.push(mkOption(amt, {
+    cardId: "hdfc_regalia_gold",
+    label: "Regalia Gold (1.25% base)",
+    effectivePct: basePct + (unlocks.inr / amt) * 100,
+    baseRewardInr: baseInr,
+    bonusRewardInr: unlocks.inr,
+    worstCasePct: rpToPct(REGALIA_BASE_RP_PER_200) * 0.7,
+    bestCasePct: basePct * 2,
+    pros: ["Counts toward the ₹4L fee waiver and ₹5L / ₹7.5L flight vouchers", ...unlocks.notes],
+    cons: ["Only 1.25% at SmartBuy value — the card's edge is SmartBuy, 5X brands and travel perks", ...capNote],
+    rationale: unlocks.inr > 0
+      ? `Regalia Gold base 1.25% plus a ${inr(unlocks.inr)} unlock this spend completes.`
+      : "Regalia Gold earns 5 RP/₹200 (1.25% at ₹0.50, ~2.5% via Accor) outside its 5X brands and SmartBuy.",
+    steps: [`Pay ${inr(amt)} with Regalia Gold`],
+  }));
+  return out;
 }
 
 function cardForexPct(cardId: string): number {
@@ -3690,7 +3905,7 @@ function genericCardEval(
     if (cardId === "amex_gold" || cardId === "amex_plat_travel" || cardId === "amex_mrcc") {
       return { pct: 0, label: "Amex (no UPI)", reason: "Amex cannot pay on UPI — use IDFC RuPay (BluChips) or Kiwi QR scan, or swipe Amex on a card POS if available." };
     }
-    if (cardId === "hsbc_live_plus" || cardId === "bob_eterna" || cardId === "sbi_simplyclick" || cardId === "amazon_pay_icici" || cardId === "scapia") {
+    if (cardId === "hsbc_live_plus" || cardId === "bob_eterna" || cardId === "sbi_simplyclick" || cardId === "amazon_pay_icici" || cardId === "scapia" || cardId === "hdfc_regalia_gold") {
       return { pct: 0, label: "Not UPI-capable", reason: "This plastic can't pay a UPI ID/QR. Use IDFC RuPay UPI or Kiwi (RuPay) scan & pay — or ask for a card POS swipe." };
     }
   }
@@ -3820,6 +4035,11 @@ function genericCardEval(
         reason: `Not an accelerated category here → ${LIVE_PLUS_BASE_PCT}% base. Live+ 10% is for dining / food / grocery / utilities / shopping (Myntra promo till 31 Oct 2026).`,
       };
     }
+    case "hdfc_regalia_gold": {
+      const none = regaliaNoPoints(cat, merch);
+      if (none) return { pct: 0, label: "Regalia Gold", reason: `No Regalia Gold points on ${none}.` };
+      return { pct: 1.25, label: "Regalia Gold", reason: "5 RP/₹200 ≈ 1.25% at SmartBuy value. 5X only at Myntra / Nykaa / Reliance Digital / M&S, and 5–10X on SmartBuy travel." };
+    }
     default:
       return null;
   }
@@ -3840,6 +4060,9 @@ function finalize(
     input.channel === "merchant_app";
   if (!isForeign && !movieApp && !options.some((o) => o.cardId === "yes_kiwi")) {
     options.push(buildKiwiOption(input, amt));
+  }
+  if (!movieApp && !options.some((o) => o.cardId === "hdfc_regalia_gold")) {
+    options.push(...buildRegaliaOptions(input, amt, isForeign));
   }
 
   // ---- Amazon Pay ICICI: welcome coupon STACKS with the card's own cashback ----
@@ -4142,7 +4365,7 @@ function finalize(
   // Never let thin annual progress outrank intentional 0% advice on fuel/rent/insurance/tax.
   // Foreign: still score completing unlocks — applyForexNetting subtracts markup.
   if (input.channel !== "upi" && input.channel !== "upi_normal") {
-    for (const cardId of ["sbi_simplyclick", "idfc_indigo", "amex_plat_travel", "amex_mrcc", "bob_eterna", "hsbc_live_plus"]) {
+    for (const cardId of ["sbi_simplyclick", "idfc_indigo", "amex_plat_travel", "amex_mrcc", "bob_eterna", "hsbc_live_plus", "hdfc_regalia_gold"]) {
       if ((cardId === "amex_plat_travel" || cardId === "amex_mrcc") && amexExcluded(input.category || "")) continue;
       if (options.some((o) => o.cardId === cardId && o.bonusRewardInr > 0)) continue;
       const mb = annualMilestoneBonus(cardId, input, amt);
@@ -4220,7 +4443,7 @@ function finalize(
   // Ensure every active card has at least a reasoning entry so the user always
   // sees WHY a card (incl. Kiwi/Scapia/SBI) was not the top pick.
   const present = new Set(options.map((o) => o.cardId));
-  const active = ["amex_gold", "amex_plat_travel", "amex_mrcc", "scapia", "idfc_indigo", "bob_eterna", "yes_kiwi", "sbi_simplyclick", "hsbc_live_plus"];
+  const active = ["amex_gold", "amex_plat_travel", "amex_mrcc", "scapia", "idfc_indigo", "bob_eterna", "yes_kiwi", "sbi_simplyclick", "hsbc_live_plus", "hdfc_regalia_gold"];
   if (input.amazonPayIciciIssued !== false) active.push("amazon_pay_icici");
 
   for (const id of active) {

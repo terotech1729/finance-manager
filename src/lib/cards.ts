@@ -236,7 +236,6 @@ export const CARDS: readonly Card[] = [
     feeWaivable: true,
     feeWaiverAt: 200000,
     forexPct: 1.99,
-    // The only international lounge access left in the portfolio after Amex PT closed.
     loungeRule: "2 domestic/yr (1 per 6 months) + 1 international/yr",
     status: "active",
     pointValue: 1.0,
@@ -245,7 +244,42 @@ export const CARDS: readonly Card[] = [
     statementDay: 1,
     notes: "Visa Infinite. 10% statement CB (auto ~45d) on dining, food delivery, grocery, shopping & utilities — shared cap ₹1,200/mo; Amazon/Flipkart = 1.5% only; Myntra 10% promo till 31 Oct 2026 then 1.5%. 0% (no CB at all, not even 1.5%) on: jewellery/antiques 5094/5932/5937/5944, fuel, rent, wallets, insurance, education & govt, tolls, hospitals 8062, local transport 4111, gambling, wholesale, B2B, quasi-cash — and on ALL international spends since 26 Jul 2026 (traded for the 1.99% markup). Welcome: ₹1k CB @ ₹25k/30d + app login; activate ≥₹300 → ₹750 Amazon/Zomato/Swiggy voucher; online+VKYC → ₹250 Amazon. Live+ Reserve (DineWithTimesPrime) from 1 Aug 2026. Perks: District + BookMyShow BOGO, District Play sports, Sephora 10%, Times Prime lifestyle, 2 domestic + 1 intl lounge/yr, ₹250/qtr contactless fuel CB (≥₹10k spend), ITC/Avis/IHG/Agoda/Meet&Greet via Infinite. Forex 1.99%. Fee ₹999+GST, waived at ₹2L/yr.",
   },
+  {
+    id: "hdfc_regalia_gold",
+    name: "HDFC Bank Regalia Gold",
+    short: "Regalia Gold",
+    network: "Visa",
+    issuer: "HDFC Bank",
+    creditLimit: 300000,
+    annualFee: 2950, // ₹2,500 + GST
+    feeWaivable: true,
+    feeWaiverAt: 400000,
+    forexPct: 2.0,
+    loungeRule: "6 intl/yr Priority Pass (no spend) + 3 domestic/qtr (₹60K prior qtr)",
+    status: "active",
+    // SmartBuy flights/hotels value. Gold Catalogue ≈ ₹0.65, Accor 2:1 ≈ ₹1.
+    pointValue: 0.5,
+    baseRatePct: 1.25,
+    bestRatePct: 12.5,
+    notes: "Received 12 Dec 2026, ₹3L limit. 5 RP/₹200 retail (1.25% at ₹0.50). 5X (6.25%) at Myntra, Nykaa, Reliance Digital, M&S — online or POS, paid directly (not via wallet), bonus capped 5,000 RP/month (~₹50k). SmartBuy: hotels 10X (12.5%), flights/bus/Gyftr vouchers/Apple/Myntra 5X (6.25%), trains 3X; bonus cap 4,000 RP/month (3,000 from vouchers), credited within 90 working days. No RP on fuel, cash, EMI, fees. Insurance & grocery max 2,000 RP/month each; 50,000 RP/statement cap. RP expire in 2 years. Redeem: Accor 2:1 (~₹1/RP) > Gold Catalogue ₹0.65 > SmartBuy travel ₹0.50 (≤70% of booking) > vouchers ₹0.35. Milestones: ₹1,500 voucher per ₹1.5L calendar quarter; ₹5k flight voucher at ₹5L and ₹7.5L per card year. Welcome: MMT Black + Club Vistara Silver at ₹1L in 90 days. Lounge: Priority Pass 6 intl/yr with no spend; 3 domestic/qtr on ₹60K prior-quarter spend (EMI excluded) — card opened in Dec so Jan–Mar 2027 is exempt. Boarding Edge: 2 of buffet / room upgrade / spa / ₹750 Uber per quarter on boarding-pass upload. Forex 2%. Fee ₹2,500+GST, waived at ₹4L/yr.",
+  },
 ];
+
+/** Regalia Gold milestones run per card year from the issue date, not per calendar year. */
+export const REGALIA_ISSUE_DATE = "2026-12-09";
+/** Regalia Gold 5X brands: bonus 20 RP/₹200 stops at 5,000 RP a month ≈ this much spend. */
+export const REGALIA_5X_CAP_SPEND_INR = 50000;
+/** SmartBuy accelerated bonus cap per calendar month (base points continue past it). */
+export const REGALIA_SMARTBUY_BONUS_CAP_RP = 4000;
+export const REGALIA_QUARTER_MILESTONE_INR = 150000;
+export const REGALIA_QUARTER_VOUCHER_INR = 1500;
+export const REGALIA_LOUNGE_GATE_INR = 60000;
+/** Three domestic visits a quarter, discounted because BOB and Scapia already cover most airports. */
+export const REGALIA_LOUNGE_QUARTER_VALUE_INR = 1000;
+export const REGALIA_WELCOME_SPEND_INR = 100000;
+export const REGALIA_WELCOME_DAYS = 90;
+/** MMT Black + Club Vistara Silver — modest now that Vistara has merged into Air India. */
+export const REGALIA_WELCOME_VALUE_INR = 1000;
 
 export const ANNUAL_MILESTONES: readonly AnnualMilestone[] = [
   // Amex PT milestones removed with the card (₹4L collected; ₹7L Taj not being chased).
@@ -265,6 +299,9 @@ export const ANNUAL_MILESTONES: readonly AnnualMilestone[] = [
   { cardId: "bob_eterna", threshold: 500000, reward: "20,000 RP (annual)", rewardValueInr: 5000, hit: false },
   { cardId: "hsbc_live_plus", threshold: 25000, reward: "₹1,000 welcome cashback (₹25k/30d + app login)", rewardValueInr: 1000, hit: false },
   { cardId: "hsbc_live_plus", threshold: 200000, reward: "Annual fee waived (₹999+GST)", rewardValueInr: 1179, hit: false },
+  { cardId: "hdfc_regalia_gold", threshold: 400000, reward: "Annual fee waived (₹2,500+GST)", rewardValueInr: 2950, hit: false },
+  { cardId: "hdfc_regalia_gold", threshold: 500000, reward: "₹5,000 flight voucher", rewardValueInr: 5000, hit: false, notes: "Claim on SmartBuy within 60 days of unlocking." },
+  { cardId: "hdfc_regalia_gold", threshold: 750000, reward: "Another ₹5,000 flight voucher", rewardValueInr: 5000, hit: false },
 ];
 
 /**
@@ -286,6 +323,8 @@ export const MONTHLY_MILESTONES: readonly MonthlyMilestone[] = [
   { cardId: "scapia", rule: "≥₹20,000 combined V+R per billing cycle (25→24) for lounge / airport privileges (next statement)", rewardMr: 0, rewardInr: 2500, minSpend: 20000 },
   { cardId: "bob_eterna", rule: "≥₹75,000 in the preceding calendar quarter → unlimited domestic lounge next quarter (was ₹40,000 until 1 Oct 2026)", rewardMr: 0, rewardInr: BOB_LOUNGE_QUARTER_VALUE_INR, minSpend: BOB_LOUNGE_GATE_INR },
   { cardId: "hsbc_live_plus", rule: "Shared 10% accel cap ₹1,200/mo (~₹12k dining/food/grocery/utility/shopping)", rewardMr: 0, rewardInr: 1200, minSpend: 12000 },
+  { cardId: "hdfc_regalia_gold", rule: "₹1.5L in a calendar quarter → ₹1,500 voucher (Marriott / Myntra / MMT Hotels / M&S / Reliance Digital)", rewardMr: 0, rewardInr: 1500, minSpend: 150000 },
+  { cardId: "hdfc_regalia_gold", rule: "≥₹60,000 in the calendar quarter → 3 domestic lounge visits next quarter (EMI excluded)", rewardMr: 0, rewardInr: 1000, minSpend: 60000 },
 ];
 
 /**

@@ -88,6 +88,17 @@ export const REDEMPTIONS: Redemption[] = [
     ],
   },
   {
+    currency: "HDFC Regalia Gold Reward Points",
+    cardIds: ["hdfc_regalia_gold"],
+    worst: 0.35, typical: 0.50, best: 1.00,
+    how: [
+      { label: "Accor ALL transfer (2 RP : 1 ALL)", value: 1.00, note: "Best value: 2,000 ALL ≈ €40, so ~₹1 per RP. Transfer via SmartBuy / NetBanking; use on Accor hotels (Novotel, Pullman, Sofitel, ibis)." },
+      { label: "Exclusive Gold Catalogue", value: 0.65, note: "Best direct redemption on the Regalia Gold SmartBuy catalogue." },
+      { label: "SmartBuy flights & hotels", value: 0.50, note: "Points pay up to 70% of the booking; max 50,000 RP a month." },
+      { label: "Products & vouchers", value: 0.35, note: "Avoid — worst value." },
+    ],
+  },
+  {
     currency: "CRED Coins",
     cardIds: [],
     worst: 0.02, typical: 0.03, best: 1.00,

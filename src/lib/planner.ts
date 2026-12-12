@@ -53,6 +53,8 @@ function ytdFor(cardId: string, s: AppState): number | null {
       return s.bobYtdSpend ?? 0;
     case "hsbc_live_plus":
       return s.hsbcLivePlusYtdSpend ?? 0;
+    case "hdfc_regalia_gold":
+      return s.regaliaYtdSpend ?? 0;
     default:
       return null;
   }

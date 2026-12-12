@@ -18,6 +18,7 @@ export const CARD_COLORS: Record<string, string> = {
   swiggy_blck: "#FF9A4D",
   amazon_pay_icici: "#FFAE6B",
   hsbc_live_plus: "#FF5FA8",
+  hdfc_regalia_gold: "#E8C468",
   axis_ace: "#9B6BFF",
   cheq_au: "#00E6A8",
   hdfc_diners_black_metal: "#C8D6E5",

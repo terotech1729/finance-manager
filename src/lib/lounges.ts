@@ -9,7 +9,16 @@
  */
 import type { AppState } from "./storage";
 import { SCAPIA_LOUNGE_CYCLE_INR } from "./storage";
-import { bobLoungeGateFor, quarterLabel, nextQuarterLabel, getCardById } from "./cards";
+import {
+  bobLoungeGateFor,
+  quarterLabel,
+  nextQuarterLabel,
+  getCardById,
+  nextQuarterStart,
+  quarterStart,
+  REGALIA_ISSUE_DATE,
+  REGALIA_LOUNGE_GATE_INR,
+} from "./cards";
 import { inr } from "./utils";
 
 /**
@@ -137,7 +146,7 @@ export function loungeEntitlements(state: AppState): LoungeEntitlement[] {
     note: "Released by Neon milestone tiers, not a flat grant.",
   });
 
-  // —— HSBC Live+: the only international access left after Amex PT closed ——
+  // —— HSBC Live+ ——
   push({
     cardId: "hsbc_live_plus",
     cardShort: "HSBC Live+",
@@ -153,8 +162,45 @@ export function loungeEntitlements(state: AppState): LoungeEntitlement[] {
     scope: "international",
     visits: 1,
     period: "year",
-    note: "The portfolio's only international lounge access (added 1 Sep 2026).",
+    note: "1 international visit a year (added 1 Sep 2026).",
   });
+
+  // —— HDFC Regalia Gold: Priority Pass with no gate, domestic gated on the preceding quarter ——
+  push({
+    cardId: "hdfc_regalia_gold",
+    cardShort: "Regalia Gold",
+    scope: "international",
+    visits: 6,
+    period: "year",
+    note: "Priority Pass, no spend condition. Request the card on 1800 1600 / 1800 2600.",
+  });
+  {
+    const issue = new Date(`${state.regaliaIssueDate || REGALIA_ISSUE_DATE}T12:00:00`);
+    // Opened in a quarter's last month → the following quarter is granted without the gate.
+    const exemptQuarter = issue.getMonth() % 3 === 2 ? nextQuarterStart(issue) : null;
+    const exemptNow = !!exemptQuarter && quarterStart(now).getTime() === exemptQuarter.getTime();
+    const issuedBeforeThisQuarter = issue < quarterStart(now);
+    const qSpend = state.regaliaQuarterSpend ?? 0;
+    push({
+      cardId: "hdfc_regalia_gold",
+      cardShort: "Regalia Gold",
+      scope: "domestic",
+      visits: exemptNow ? 3 : null,
+      period: "quarter",
+      gate: {
+        label: `${inr(REGALIA_LOUNGE_GATE_INR)} in the preceding quarter`,
+        met: exemptNow,
+        current: qSpend,
+        target: REGALIA_LOUNGE_GATE_INR,
+        unlocks: `this quarter's spend buys ${nextQuarterLabel(now)}`,
+      },
+      note: exemptNow
+        ? `3 domestic visits in ${quarterLabel(now)} without the spend gate (new-card exemption).`
+        : issuedBeforeThisQuarter
+          ? `3 domestic visits a quarter once the previous quarter reaches ${inr(REGALIA_LOUNGE_GATE_INR)} — check SmartBuy for this quarter's status.`
+          : `New card: ${nextQuarterLabel(now)} visits ${exemptQuarter ? "are granted without the gate" : `need ${inr(REGALIA_LOUNGE_GATE_INR)} this quarter`}.`,
+    });
+  }
 
   // —— HDFC EasyShop Platinum DEBIT: 2 per quarter, gated on ₹10k of qualifying spend ——
   // Pushed directly rather than through `push`, which resolves ids against the credit

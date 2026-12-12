@@ -2,8 +2,8 @@ import type { Transaction, Investment, Holding, Contribution } from "./types";
 import type { Note } from "./notes";
 import type { Trip } from "./travel/itinerary/trips";
 import { thisMonthKey, newId, statementCycleRange, todayLocal } from "./utils";
-import { calQuarterKey, getCardById } from "./cards";
-import { sbiFeeWaiverEligible } from "./spendTracking";
+import { calQuarterKey, getCardById, REGALIA_ISSUE_DATE } from "./cards";
+import { applyRegaliaMonthly, sbiFeeWaiverEligible } from "./spendTracking";
 
 /** Scapia Federal lounge / airport privileges — ₹20k per billing cycle (statement day 24 → 25…24). */
 export const SCAPIA_LOUNGE_CYCLE_INR = 20000;
@@ -35,6 +35,17 @@ export type AppState = {
   idfcYtdSpend: number;
   hsbcLivePlusYtdSpend: number;
   livePlusAccelCashbackUsedThisMonth: number;
+  /** Regalia Gold spend in the current card year (from issue date) — ₹4L waiver, ₹5L / ₹7.5L vouchers. */
+  regaliaYtdSpend: number;
+  /** Regalia Gold spend this calendar quarter — ₹1.5L voucher and ₹60K lounge gate. */
+  regaliaQuarterSpend: number;
+  /** Regalia Gold spend at the 5X brands this calendar month (bonus stops at ~₹50K). */
+  regalia5xMonthSpend: number;
+  /** SmartBuy accelerated bonus RP earned this calendar month (cap 4,000). */
+  regaliaSmartBuyBonusRp: number;
+  regaliaIssueDate: string;
+  regaliaYearKey?: string;
+  regaliaQuarterKey?: string;
   /** Scapia spend in current statement cycle (25→24); lounge unlock at ₹20k. */
   scapiaMonthlySpend: number;
   kiwiNeonCycleSpend: number;
@@ -143,6 +154,12 @@ export const DEFAULT_STATE: AppState = {
   idfcYtdSpend: 508923,
   hsbcLivePlusYtdSpend: 0,
   livePlusAccelCashbackUsedThisMonth: 0,
+  regaliaYtdSpend: 0,
+  regaliaQuarterSpend: 0,
+  regalia5xMonthSpend: 0,
+  regaliaSmartBuyBonusRp: 0,
+  regaliaIssueDate: REGALIA_ISSUE_DATE,
+  regaliaQuarterKey: "2026-Q4",
   scapiaMonthlySpend: 0, // derived from logged Scapia txns in current 25→24 cycle
   kiwiNeonCycleSpend: 11849,
   goldThisMonthTxnsAt1k: 0,
@@ -395,6 +412,8 @@ export function loadState(): AppState {
     st.livePlusBogoUsedThisMonth = false;
     st.bobCycleSpend5x = 0;
     st.livePlusAccelCashbackUsedThisMonth = 0;
+    st.regalia5xMonthSpend = 0;
+    st.regaliaSmartBuyBonusRp = 0;
     // SBI Rewardz milestone is per calendar month, so the counter it is measured
     // against has to restart with the month or the bonus looks already-earned.
     st.sbiUnipayMonthSpend = 0;
@@ -449,6 +468,23 @@ export function loadState(): AppState {
       st.hdfcDebitQuarterSpend = 0;
       st.hdfcDebitLoungeUsed = 0;
       st.hdfcDebitQuarterKey = qk;
+      changed = true;
+    }
+  }
+  // Regalia Gold — calendar quarter (voucher + lounge gate) and card year from issue date.
+  {
+    const qk = calQuarterKey();
+    if (!st.regaliaQuarterKey) { st.regaliaQuarterKey = qk; changed = true; }
+    else if (st.regaliaQuarterKey !== qk) {
+      st.regaliaQuarterSpend = 0;
+      st.regaliaQuarterKey = qk;
+      changed = true;
+    }
+    const rk = anniversaryYearKey(st.regaliaIssueDate || REGALIA_ISSUE_DATE);
+    if (!st.regaliaYearKey) { st.regaliaYearKey = rk; changed = true; }
+    else if (st.regaliaYearKey !== rk) {
+      st.regaliaYtdSpend = 0;
+      st.regaliaYearKey = rk;
       changed = true;
     }
   }
@@ -507,6 +543,7 @@ export function loadState(): AppState {
       idfc_indigo: st.idfcYtdSpend ?? 0,
       bob_eterna: st.bobYtdSpend ?? 0,
       hsbc_live_plus: st.hsbcLivePlusYtdSpend ?? 0,
+      hdfc_regalia_gold: st.regaliaYtdSpend ?? 0,
     };
     const before = st.milestonesHit ?? [];
     const cleaned = before.filter((key) => {
@@ -548,6 +585,8 @@ export function deriveCountersFromLog(st: AppState = loadState(), txns: Transact
   const sfk = anniversaryYearKey(feeBoundaryMd);
   const scapiaCycle = statementCycleRange(SCAPIA_STATEMENT_DAY);
   const bqk = calQuarterKey();
+  const regaliaIssue = st.regaliaIssueDate || REGALIA_ISSUE_DATE;
+  const rgk = anniversaryYearKey(regaliaIssue);
   const next: AppState = {
     ...st,
     ptccEligibleSpend: 0,
@@ -564,6 +603,10 @@ export function deriveCountersFromLog(st: AppState = loadState(), txns: Transact
     idfcYtdSpend: 0,
     hsbcLivePlusYtdSpend: 0,
     livePlusAccelCashbackUsedThisMonth: 0,
+    regaliaYtdSpend: 0,
+    regaliaQuarterSpend: 0,
+    regalia5xMonthSpend: 0,
+    regaliaSmartBuyBonusRp: 0,
     scapiaMonthlySpend: 0,
     scapiaCycleKey: scapiaCycle.key,
     goldThisMonthTxnsAt1k: 0,
@@ -583,6 +626,7 @@ export function deriveCountersFromLog(st: AppState = loadState(), txns: Transact
     const day = (t.date || "").slice(0, 10);
     const inScapiaCycle = day >= scapiaCycle.start && day <= scapiaCycle.end;
     const inBobQuarter = calQuarterKey(d) === bqk;
+    const inRegaliaYear = anniversaryYearKey(regaliaIssue, d) === rgk;
     const amt = t.amount;
     switch (t.cardId) {
       case "amex_plat_travel": if (inPt) next.ptccEligibleSpend += amt; break;
@@ -620,6 +664,11 @@ export function deriveCountersFromLog(st: AppState = loadState(), txns: Transact
         if (inMonth && t.path === "shopwise") next.goldShopwiseUsedThisMonth += amt;
         break;
       case "yes_kiwi": if (inKiwi) next.kiwiNeonCycleSpend += amt; break;
+      case "hdfc_regalia_gold":
+        if (inRegaliaYear) next.regaliaYtdSpend += amt;
+        if (inBobQuarter) next.regaliaQuarterSpend += amt;
+        if (inMonth) applyRegaliaMonthly(next, amt, t.category || "", t.merchant || "");
+        break;
     }
   }
   if (next.bobYtdSpend >= 50000) next.bobWelcomeUnlocked = true;

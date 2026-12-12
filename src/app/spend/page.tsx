@@ -13,7 +13,7 @@ import { colorFor } from "@/lib/chartColors";
 import { inr, inrExact } from "@/lib/utils";
 import type { Transaction } from "@/lib/types";
 
-const CARD_IDS = ["amex_gold", "amex_plat_travel", "amex_mrcc", "scapia", "idfc_indigo", "bob_eterna", "yes_kiwi", "sbi_simplyclick", "amazon_pay_icici", "hsbc_live_plus"];
+const CARD_IDS = ["amex_gold", "amex_plat_travel", "amex_mrcc", "scapia", "idfc_indigo", "bob_eterna", "yes_kiwi", "sbi_simplyclick", "amazon_pay_icici", "hsbc_live_plus", "hdfc_regalia_gold"];
 
 export default function SpendAnalyzerPage() {
   const [mounted, setMounted] = useState(false);

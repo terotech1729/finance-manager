@@ -1,5 +1,21 @@
 import type { AppState } from "./storage";
 import { getCardById } from "./cards";
+import { isSmartBuySpend, regalia5xBrand, regaliaSmartBuyKind, smartBuyBonusRp } from "./regalia";
+
+/**
+ * Advance (sign 1) or undo (sign −1) Regalia Gold's monthly accelerator counters:
+ * 5X-brand spend and SmartBuy bonus RP.
+ */
+export function applyRegaliaMonthly(next: AppState, amt: number, category = "", merchant = "", sign: 1 | -1 = 1): void {
+  if (regalia5xBrand(merchant, category)) {
+    next.regalia5xMonthSpend = Math.max(0, (next.regalia5xMonthSpend ?? 0) + sign * amt);
+    return;
+  }
+  if (!isSmartBuySpend(merchant, category)) return;
+  const sb = regaliaSmartBuyKind(merchant, category);
+  if (!sb) return;
+  next.regaliaSmartBuyBonusRp = Math.max(0, (next.regaliaSmartBuyBonusRp ?? 0) + sign * smartBuyBonusRp(amt, sb.multiple));
+}
 
 /** A catalogue card that hasn't been issued yet — "applied" or "future". */
 export function isUnissuedCard(cardId: string): boolean {
@@ -67,6 +83,11 @@ export function applyCardSpend(
     }
   }
   if (cardId === "scapia") next.scapiaMonthlySpend += amt;
+  if (cardId === "hdfc_regalia_gold") {
+    next.regaliaYtdSpend = (next.regaliaYtdSpend ?? 0) + amt;
+    next.regaliaQuarterSpend = (next.regaliaQuarterSpend ?? 0) + amt;
+    applyRegaliaMonthly(next, amt, category, merchant);
+  }
   if (cardId === "amex_gold" && amt >= 1000) next.goldThisMonthTxnsAt1k = Math.min(6, next.goldThisMonthTxnsAt1k + 1);
   if (cardId === "yes_kiwi") {
     next.kiwiNeonCycleSpend += amt;
@@ -117,6 +138,11 @@ export function reverseCardSpend(
     }
   }
   if (cardId === "scapia") next.scapiaMonthlySpend = clamp0(next.scapiaMonthlySpend - amt);
+  if (cardId === "hdfc_regalia_gold") {
+    next.regaliaYtdSpend = clamp0((next.regaliaYtdSpend ?? 0) - amt);
+    next.regaliaQuarterSpend = clamp0((next.regaliaQuarterSpend ?? 0) - amt);
+    applyRegaliaMonthly(next, amt, category, merchant, -1);
+  }
   if (cardId === "amex_gold" && amt >= 1000) next.goldThisMonthTxnsAt1k = clamp0(next.goldThisMonthTxnsAt1k - 1);
   if (cardId === "yes_kiwi") {
     next.kiwiNeonCycleSpend = clamp0(next.kiwiNeonCycleSpend - amt);

@@ -29,6 +29,7 @@ const PERIOD_NOTE: Record<string, string> = {
   bob_eterna: "Welcome = 60 days from issue; ₹5L annual from issuance",
   hsbc_live_plus: "Welcome = ₹25k in 30 days from issue; fee waiver tracked as calendar year",
   yes_kiwi: "1 Apr → 31 Mar",
+  hdfc_regalia_gold: "Card year from issue (9 Dec); ₹1.5L voucher and ₹60K lounge gate are per calendar quarter",
 };
 
 type SpendKey =
@@ -38,6 +39,7 @@ type SpendKey =
   | "idfcYtdSpend"
   | "bobYtdSpend"
   | "hsbcLivePlusYtdSpend"
+  | "regaliaYtdSpend"
   | "kiwiNeonCycleSpend";
 
 function spendKeyFor(cardId: string): SpendKey | null {
@@ -47,6 +49,7 @@ function spendKeyFor(cardId: string): SpendKey | null {
   if (cardId === "idfc_indigo") return "idfcYtdSpend";
   if (cardId === "bob_eterna") return "bobYtdSpend";
   if (cardId === "hsbc_live_plus") return "hsbcLivePlusYtdSpend";
+  if (cardId === "hdfc_regalia_gold") return "regaliaYtdSpend";
   if (cardId === "yes_kiwi") return "kiwiNeonCycleSpend";
   return null;
 }

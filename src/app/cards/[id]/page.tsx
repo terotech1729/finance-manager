@@ -39,6 +39,23 @@ const CARD_TIPS: Record<string, { useFor: string[]; dontUseFor: string[]; primar
     useFor: ["IndiGo flights via IndiGo app (up to 22 BluChips/₹100 ≈ 9.9% at ₹0.45/chip)", "International spends — 0% forex from 9 Sep 2026, and unlike Scapia it still earns (3 BluChips/₹100 until 26 Oct 2026, then 1)", "Mastercard golf benefit"],
     dontUseFor: ["UPI / insurance / utility / fuel / rent / wallet (only 0.5 BluChip/₹100 ≈ 0.23%)", "Cash / EMI (zero BluChips)", "Other spends earn 3 BluChips/₹100 ≈ 1.35% — better cards exist"],
   },
+  hdfc_regalia_gold: {
+    primaryRole: "SmartBuy travel (hotels 10X, flights 5X) + 5X brands + Priority Pass / Boarding Edge travel perks",
+    useFor: [
+      "Hotels on HDFC SmartBuy (10X ≈ 12.5%) and flights (5X ≈ 6.25%), when SmartBuy's price is close to the cheapest",
+      "Myntra, Nykaa, Reliance Digital, Marks & Spencer — 5X (6.25%), online or in-store, up to ~₹50K a month",
+      "Priority Pass: 6 international lounge visits a year with no spend",
+      "Boarding Edge: upload each boarding pass for 2 free perks a quarter (buffet / room upgrade / spa / ₹750 Uber)",
+      "₹1.5L in a quarter → ₹1,500 voucher; ₹5L and ₹7.5L a year → ₹5K flight vouchers; ₹4L waives the fee",
+      "Transfer points to Accor at 2:1 (~₹1/RP)",
+    ],
+    dontUseFor: [
+      "Everyday spend (1.25% base — BOB, Kiwi and Live+ earn more)",
+      "International (2% forex; use Scapia or IDFC at 0%)",
+      "Fuel, EMI, wallet loads, rent (no points)",
+      "Product or voucher redemptions (₹0.35/RP)",
+    ],
+  },
   bob_eterna: {
     primaryRole: "5× categories backup (dining/online/travel) + Cashkaro stacks + lounge (₹75K prior qtr)",
     useFor: ["Cleartrip / Agoda / online when Cashkaro stacks", "Overflow after Live+ ₹1,200/mo 10% cap", "Welcome ₹50K → 10K RP within 60 days"],
@@ -113,6 +130,7 @@ export default function CardDetailPage({ params }: { params: { id: string } }) {
       id === "idfc_indigo" ? state.idfcYtdSpend :
       id === "bob_eterna" ? state.bobYtdSpend :
       id === "hsbc_live_plus" ? state.hsbcLivePlusYtdSpend :
+      id === "hdfc_regalia_gold" ? state.regaliaYtdSpend :
       id === "yes_kiwi" ? state.kiwiNeonCycleSpend :
       0;
   })();
