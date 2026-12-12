@@ -27,6 +27,7 @@ import {
   regaliaSmartBuyKind,
   smartBuyBonusRp,
 } from "./regalia";
+import { MC_WORLD_DINING_PCT_OF_BILL, mastercardWorldDiningVenue } from "./mastercardBenefits";
 import { findCashkaro } from "./cashkaro";
 import { findGiftCardDeals, findWelcomeOffer, rankingGiftCardPct, isUnknownGiftCardBrand } from "./stacking";
 import { findRedemption } from "./redemptions";
@@ -1758,6 +1759,7 @@ function dedupeGiftCardOptions(options: RouteOption[]): RouteOption[] {
 function routeFamilyKey(label: string): string {
   const l = label.toLowerCase();
   if (/smartbuy/.test(l)) return "smartbuy";
+  if (/mastercard dining/.test(l)) return "mc-dining";
   if (/visa infinite|visa portal|agoda portal|dine with visa|sephora|ajio luxe|ihg|itc|avis|tattva|district play/.test(l)) return "visa-portal";
   if (/agoda/.test(l)) return "agoda";
   if (/booking\.com|booking\.|booking\b/.test(l)) return "booking";
@@ -2411,7 +2413,7 @@ function regaliaUnlocks(input: RecommendInput, amt: number): { inr: number; note
 
   if (q < REGALIA_QUARTER_MILESTONE_INR && q + amt >= REGALIA_QUARTER_MILESTONE_INR) {
     total += REGALIA_QUARTER_VOUCHER_INR;
-    notes.push(`Completes ₹1.5L this quarter → ${inr(REGALIA_QUARTER_VOUCHER_INR)} voucher (claim on SmartBuy within 60 days)`);
+    notes.push(`Completes ₹1.5L this quarter → ${inr(REGALIA_QUARTER_VOUCHER_INR)} voucher — Marriott, Myntra, Nykaa, M&S or Reliance Digital (claim on SmartBuy within 60 days of quarter-end)`);
   } else if (q < REGALIA_QUARTER_MILESTONE_INR) {
     notes.push(`${inr(q + amt)} / ₹1.5L this quarter toward the ${inr(REGALIA_QUARTER_VOUCHER_INR)} voucher`);
   }
@@ -2430,7 +2432,7 @@ function regaliaUnlocks(input: RecommendInput, amt: number): { inr: number; note
   if (daysIn >= 0 && daysIn <= REGALIA_WELCOME_DAYS && ytd < REGALIA_WELCOME_SPEND_INR) {
     if (ytd + amt >= REGALIA_WELCOME_SPEND_INR) {
       total += REGALIA_WELCOME_VALUE_INR;
-      notes.push("Completes ₹1L in 90 days → MMT Black + Club Vistara Silver memberships");
+      notes.push("Completes ₹1L in 90 days → Swiggy One + MMT Black Gold memberships");
     } else {
       notes.push(`Welcome: ${inr(ytd + amt)} / ₹1L within 90 days of issue`);
     }
@@ -2491,6 +2493,35 @@ function buildRegaliaOptions(input: RecommendInput, amt: number, isForeign: bool
       steps: ["Pay with Regalia Gold abroad"],
     }));
     return out;
+  }
+
+  const venue = ch !== "online" ? mastercardWorldDiningVenue(merchant) : null;
+  if (venue) {
+    const offInr = amt * (MC_WORLD_DINING_PCT_OF_BILL / 100);
+    const rpInr = (amt - offInr) * (basePct / 100);
+    out.push(mkOption(amt, {
+      cardId: "hdfc_regalia_gold",
+      label: `Regalia Gold — Mastercard dining 10% off at ${venue}`,
+      effectivePct: ((offInr + rpInr + unlocks.inr) / amt) * 100,
+      baseRewardInr: rpInr,
+      bonusRewardInr: offInr + unlocks.inr,
+      pros: [
+        `${venue} is in the Mastercard Collection: 10% off food & drink for any World Mastercard`,
+        "Plus 1.25% Regalia points on the discounted bill",
+        ...unlocks.notes,
+      ],
+      cons: [
+        "Only if booked on Mastercard's dining site ≥24h ahead with the 10% offer selected",
+        "10% is on the pre-tax subtotal, so ≈8.7% of the final bill",
+        "Tap or insert the card — UPI / QR payment loses the offer",
+      ],
+      rationale: `Mastercard World cards get 10% off at ${venue} when booked through Mastercard's dining platform; Regalia Gold also earns 1.25% on what you pay.`,
+      steps: [
+        "Book on Mastercard's dining site (via priceless specials) at least 24 hours ahead",
+        "Select the 10% World offer while booking",
+        `Pay the bill by tapping / inserting Regalia Gold`,
+      ],
+    }));
   }
 
   const brand = regalia5xBrand(merchant, category);

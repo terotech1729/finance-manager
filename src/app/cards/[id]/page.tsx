@@ -46,8 +46,10 @@ const CARD_TIPS: Record<string, { useFor: string[]; dontUseFor: string[]; primar
       "Myntra, Nykaa, Reliance Digital, Marks & Spencer — 5X (6.25%), online or in-store, up to ~₹50K a month",
       "Priority Pass: 6 international lounge visits a year with no spend",
       "Boarding Edge: upload each boarding pass for 2 free perks a quarter (buffet / room upgrade / spa / ₹750 Uber)",
-      "₹1.5L in a quarter → ₹1,500 voucher; ₹5L and ₹7.5L a year → ₹5K flight vouchers; ₹4L waives the fee",
+      "₹1.5L in a quarter → ₹1,500 voucher (Marriott Experience / Myntra / Nykaa / M&S / Reliance Digital); ₹5L and ₹7.5L a year → ₹5K flight vouchers; ₹4L waives the fee",
       "Transfer points to Accor at 2:1 (~₹1/RP)",
+      "Mastercard World golf: 2 games + 2 lessons a month for Regalia BINs (1800-102-6263)",
+      "Mastercard Collection dining: 10% off at Jamavar, Le Cirque, Megu, AABBCC, ZLB23 — book on Mastercard's site 24h ahead",
     ],
     dontUseFor: [
       "Everyday spend (1.25% base — BOB, Kiwi and Live+ earn more)",

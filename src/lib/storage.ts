@@ -473,6 +473,12 @@ export function loadState(): AppState {
   }
   // Regalia Gold — calendar quarter (voucher + lounge gate) and card year from issue date.
   {
+    // The first build seeded a guessed issue date; the card was actually issued on 12 Dec.
+    if (st.regaliaIssueDate === "2026-12-09") {
+      st.regaliaIssueDate = REGALIA_ISSUE_DATE;
+      st.regaliaYearKey = undefined;
+      changed = true;
+    }
     const qk = calQuarterKey();
     if (!st.regaliaQuarterKey) { st.regaliaQuarterKey = qk; changed = true; }
     else if (st.regaliaQuarterKey !== qk) {

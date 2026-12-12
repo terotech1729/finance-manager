@@ -4,7 +4,7 @@
  * live in Recommend / Network perks / Milestones — not this checklist.
  */
 
-import { isRoutableCard } from "./cards";
+import { calQuarterKey, isRoutableCard, quarterLabel } from "./cards";
 
 export type BenefitUrgency = "urgent" | "open";
 
@@ -336,6 +336,62 @@ const ALL_BENEFIT_CLAIMS: readonly BenefitClaim[] = [
     link: "https://www.gyftr.com/rewards/hdfcbank-dc-campaigns/",
     valueHint: "₹750",
     urgency: "urgent",
+  },
+
+  // ── HDFC Regalia Gold ───────────────────────────────────────
+  {
+    id: "regalia_welcome_1l",
+    cardId: "hdfc_regalia_gold",
+    cardLabel: "Regalia Gold",
+    title: "Welcome: ₹1L in 90 days → Swiggy One + MMT Black Gold",
+    detail: "Net retail spend of ₹1L by 12 Mar 2027 (90 days from the 12 Dec issue date). EMI doesn't count.",
+    how: "Benefits unlock within 48h of crossing ₹1L → SmartBuy → Regalia Gold milestone page → generate both membership codes.",
+    link: "https://offers.reward360.in/milestone/regaliagold/milestone",
+    valueHint: "~₹1,000+",
+    urgency: "urgent",
+  },
+  {
+    id: `regalia_quarter_voucher_${calQuarterKey()}`,
+    cardId: "hdfc_regalia_gold",
+    cardLabel: "Regalia Gold",
+    title: `${quarterLabel()} voucher (₹1.5L quarter) — Marriott / Myntra / Nykaa / M&S / Reliance Digital`,
+    detail: "One ₹1,500 voucher once ₹1.5L posts in the calendar quarter. Download within 60 days of quarter-end or it lapses.",
+    how: "SmartBuy → Regalia Gold milestone page → Quarterly Benefits → pick a brand → Generate Voucher. Marriott: enter the code while signing up in the Club Marriott South Asia app → Experience Certificates → Redeem.",
+    link: "https://offers.reward360.in/milestone/regaliagold/milestone",
+    valueHint: "₹1,500",
+    urgency: "urgent",
+  },
+  {
+    id: "regalia_priority_pass",
+    cardId: "hdfc_regalia_gold",
+    cardLabel: "Regalia Gold",
+    title: "Priority Pass applied (6 intl lounge visits / yr)",
+    detail: "Issued on request after 4 retail transactions. Using it inside India, or beyond 6 visits, costs USD 27 + GST.",
+    how: "Apply on HDFC's Regalia Gold page, or call PhoneBanking 1800 1600 / 1800 2600.",
+    link: "https://www.hdfc.bank.in/credit-cards/regalia-gold-credit-card",
+    urgency: "open",
+  },
+  {
+    id: "regalia_flight_5l",
+    cardId: "hdfc_regalia_gold",
+    cardLabel: "Regalia Gold",
+    title: "₹5L card-year → ₹5,000 flight voucher redeemed",
+    detail: "Unlocks within 48h of ₹5L in the card year (from 12 Dec); 60 days to claim.",
+    how: "SmartBuy → Regalia Gold milestone page → Annual Milestone I → Generate Voucher → use on SmartBuy flights.",
+    link: "https://offers.reward360.in/milestone/regaliagold/milestone",
+    valueHint: "₹5,000",
+    urgency: "open",
+  },
+  {
+    id: "regalia_flight_75l",
+    cardId: "hdfc_regalia_gold",
+    cardLabel: "Regalia Gold",
+    title: "₹7.5L card-year → second ₹5,000 flight voucher redeemed",
+    detail: "Same 60-day claim window as the ₹5L voucher.",
+    how: "SmartBuy → Regalia Gold milestone page → Annual Milestone II.",
+    link: "https://offers.reward360.in/milestone/regaliagold/milestone",
+    valueHint: "₹5,000",
+    urgency: "open",
   },
 
   // ── Visa Infinite — limited / one-time only ─────────────────

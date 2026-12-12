@@ -248,7 +248,7 @@ export const CARDS: readonly Card[] = [
     id: "hdfc_regalia_gold",
     name: "HDFC Bank Regalia Gold",
     short: "Regalia Gold",
-    network: "Visa",
+    network: "Mastercard World",
     issuer: "HDFC Bank",
     creditLimit: 300000,
     annualFee: 2950, // ₹2,500 + GST
@@ -261,12 +261,13 @@ export const CARDS: readonly Card[] = [
     pointValue: 0.5,
     baseRatePct: 1.25,
     bestRatePct: 12.5,
-    notes: "Received 12 Dec 2026, ₹3L limit. 5 RP/₹200 retail (1.25% at ₹0.50). 5X (6.25%) at Myntra, Nykaa, Reliance Digital, M&S — online or POS, paid directly (not via wallet), bonus capped 5,000 RP/month (~₹50k). SmartBuy: hotels 10X (12.5%), flights/bus/Gyftr vouchers/Apple/Myntra 5X (6.25%), trains 3X; bonus cap 4,000 RP/month (3,000 from vouchers), credited within 90 working days. No RP on fuel, cash, EMI, fees. Insurance & grocery max 2,000 RP/month each; 50,000 RP/statement cap. RP expire in 2 years. Redeem: Accor 2:1 (~₹1/RP) > Gold Catalogue ₹0.65 > SmartBuy travel ₹0.50 (≤70% of booking) > vouchers ₹0.35. Milestones: ₹1,500 voucher per ₹1.5L calendar quarter; ₹5k flight voucher at ₹5L and ₹7.5L per card year. Welcome: MMT Black + Club Vistara Silver at ₹1L in 90 days. Lounge: Priority Pass 6 intl/yr with no spend; 3 domestic/qtr on ₹60K prior-quarter spend (EMI excluded) — card opened in Dec so Jan–Mar 2027 is exempt. Boarding Edge: 2 of buffet / room upgrade / spa / ₹750 Uber per quarter on boarding-pass upload. Forex 2%. Fee ₹2,500+GST, waived at ₹4L/yr.",
+    statementDay: 23,
+    notes: "Mastercard World. Issued 12 Dec 2026, ₹3L limit, statement on the 23rd. 5 RP/₹200 retail (1.25% at ₹0.50). 5X (6.25%) at Myntra, Nykaa, Reliance Digital, M&S — online or POS, paid directly (not via wallet), bonus capped 5,000 RP/month (~₹50k). SmartBuy: hotels 10X (12.5%), flights/bus/Gyftr vouchers/Apple/Myntra 5X (6.25%), trains 3X; bonus cap 4,000 RP/month (3,000 from vouchers), credited within 90 working days. No RP on fuel, cash, EMI, fees. Insurance & grocery max 2,000 RP/month each; 50,000 RP/statement cap. RP expire in 2 years. Redeem: Accor 2:1 (~₹1/RP) > Gold Catalogue ₹0.65 > SmartBuy travel ₹0.50 (≤70% of booking) > vouchers ₹0.35. Milestones: one ₹1,500 voucher per ₹1.5L calendar quarter — pick Marriott Experience (Club Marriott South Asia app certificate), Myntra, Nykaa, M&S or Reliance Digital; unlocks within 48h, download within 60 days of quarter-end. ₹5k flight voucher at ₹5L and ₹7.5L per card year. Welcome: Swiggy One + MMT Black Gold at ₹1L in 90 days (by 12 Mar 2027). Mastercard World golf: Regalia BINs get 2 games + 2 lessons a month (standard World: 4 games + 12 lessons a year) via 1800-102-6263. Lounge: Priority Pass 6 intl/yr with no spend; 3 domestic/qtr on ₹60K prior-quarter spend (EMI excluded) — card opened in Dec so Jan–Mar 2027 is exempt. Boarding Edge: 2 of buffet / room upgrade / spa / ₹750 Uber per quarter on boarding-pass upload. Forex 2%. Fee ₹2,500+GST, waived at ₹4L/yr.",
   },
 ];
 
 /** Regalia Gold milestones run per card year from the issue date, not per calendar year. */
-export const REGALIA_ISSUE_DATE = "2026-12-09";
+export const REGALIA_ISSUE_DATE = "2026-12-12";
 /** Regalia Gold 5X brands: bonus 20 RP/₹200 stops at 5,000 RP a month ≈ this much spend. */
 export const REGALIA_5X_CAP_SPEND_INR = 50000;
 /** SmartBuy accelerated bonus cap per calendar month (base points continue past it). */
@@ -278,7 +279,7 @@ export const REGALIA_LOUNGE_GATE_INR = 60000;
 export const REGALIA_LOUNGE_QUARTER_VALUE_INR = 1000;
 export const REGALIA_WELCOME_SPEND_INR = 100000;
 export const REGALIA_WELCOME_DAYS = 90;
-/** MMT Black + Club Vistara Silver — modest now that Vistara has merged into Air India. */
+/** Swiggy One + MMT Black Gold — valued conservatively since both overlap perks you already have. */
 export const REGALIA_WELCOME_VALUE_INR = 1000;
 
 export const ANNUAL_MILESTONES: readonly AnnualMilestone[] = [

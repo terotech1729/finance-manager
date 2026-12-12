@@ -106,7 +106,7 @@ export const CARD_STYLES: Record<string, CardStyle> = {
   hdfc_regalia_gold: {
     bgClass: "bg-gradient-to-br from-amber-700 via-yellow-800 to-stone-900",
     fgClass: "text-amber-50",
-    network: "visa",
+    network: "mastercard",
     issuerLabel: "HDFC BANK",
     topLabel: "REGALIA GOLD",
     patternClass: "card-pattern-platinum",
