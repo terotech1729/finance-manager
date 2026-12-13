@@ -2299,6 +2299,9 @@ function neonLifetimeCashbackInr(ytd: number): number {
 }
 
 const NEON_TIERS: readonly [number, number][] = [[50000, 0.03], [100000, 0.04], [150000, 0.05]];
+/** Pace projection (÷ tier) at which a Neon tier is safe enough that this spend adds no milestone value. */
+const NEON_SLACK_ZERO = 1.25;
+type NeonNext = { threshold: number; rate: number; reachable: boolean; projected: number; without: number; keep: number };
 
 /**
  * Value of `amt` of eligible Kiwi spend at Neon YTD `k`. Toward a milestone that is on
@@ -2311,23 +2314,28 @@ function neonMarginal(
   amt: number,
   instantRate: number,
   today: Date
-): { inr: number; next?: { threshold: number; rate: number; reachable: boolean; projected: number } } {
+): { inr: number; next?: NeonNext } {
   const y = today.getMonth() >= 3 ? today.getFullYear() : today.getFullYear() - 1;
   const start = new Date(y, 3, 1);
   const end = new Date(y + 1, 2, 31, 23, 59);
   let x = k;
   let left = amt;
   let v = 0;
-  let next: { threshold: number; rate: number; reachable: boolean; projected: number } | undefined;
+  let next: NeonNext | undefined;
   while (left > 0) {
     const tier = NEON_TIERS.find(([t]) => t > x);
     if (!tier) { v += left * instantRate; break; }
     const [t, rate] = tier;
     const pace = onPace(x, left, t, start, end, today);
-    next ??= { threshold: t, rate, reachable: pace.reachable, projected: pace.projected };
+    // The Neon year runs to 31 Mar: when the pace already clears this tier without this
+    // spend, it can wait for a later Kiwi-only payment, so the share fades with the slack.
+    const without = onPace(x, 0, t, start, end, today).projected;
+    const keep = Math.min(1, Math.max(0, (NEON_SLACK_ZERO - without / t) / (NEON_SLACK_ZERO - 1)));
+    next ??= { threshold: t, rate, reachable: pace.reachable, projected: pace.projected, without, keep };
     if (!pace.reachable) { v += left * instantRate; break; }
     const seg = Math.min(left, t - x);
-    v += (rate * t - neonLifetimeCashbackInr(x)) * (seg / (t - x));
+    const share = (rate * t - neonLifetimeCashbackInr(x)) * (seg / (t - x));
+    v += seg * instantRate + Math.max(0, share - seg * instantRate) * keep;
     x += seg;
     left -= seg;
   }
@@ -2415,7 +2423,9 @@ function buildKiwiOption(input: RecommendInput, amt: number): RouteOption {
   const effective = amt > 0 ? (marginalInr / amt) * 100 : 0;
   const scanInr = Math.max(amt * 0.02, neonMarginal(k, amt, 0.02, today).inr);
   const nextNote = neon.next
-    ? neon.next.reachable
+    ? neon.next.reachable && neon.next.keep < 1
+      ? `Neon ₹${(neon.next.threshold / 1000).toFixed(0)}k is on track even without this (≈${inr(neon.next.without)} by 31 Mar at your pace), so only ${Math.round(neon.next.keep * 100)}% of the true-up share is counted — monthly Amex / quarterly goals expire sooner; keep Kiwi for spends other cards can't take`
+      : neon.next.reachable
       ? `On pace for Neon ₹${(neon.next.threshold / 1000).toFixed(0)}k (≈${inr(neon.next.projected)} by 31 Mar) — every eligible rupee toward it is worth ${(neon.next.rate * 100).toFixed(0)}% once the true-up lands, online or scan`
       : `Neon ₹${(neon.next.threshold / 1000).toFixed(0)}k needs ${inr(neon.next.threshold - k)} more by 31 Mar; your pace projects ≈${inr(neon.next.projected)}, so only the instant ${(instantRate * 100).toFixed(1)}% is counted`
     : "";

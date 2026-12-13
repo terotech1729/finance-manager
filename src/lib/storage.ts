@@ -91,6 +91,8 @@ export type AppState = {
   bobQuarterKey?: string;
   // Kiwi Neon membership year (boundary 1 Apr) for cycle-spend reset.
   kiwiYearKey?: string;
+  /** Date of the last statement-reported Neon spend applied by migration (see KIWI_NEON_SEED). */
+  kiwiNeonSeed?: string;
   // SBI online-voucher year key (from sbiOnlineYearStart MD).
   sbiOnlineYearKey?: string;
   // SBI fee-waiver year key (from sbiFeeAnniversaryDate MD).
@@ -137,6 +139,9 @@ export type AppState = {
   benefitClaims: Record<string, boolean>;
 };
 
+/** Kiwi Neon eligible spend as reported in the Kiwi app; applied once on load per date. */
+export const KIWI_NEON_SEED = { date: "2026-12-14", spend: 116163 };
+
 export const DEFAULT_STATE: AppState = {
   // Amex app PT: 1,82,961. MRCC: new waiver year from the 28 Nov 2026 fee (paid).
   ptccEligibleSpend: 182961,
@@ -167,7 +172,8 @@ export const DEFAULT_STATE: AppState = {
   regaliaIssueDate: REGALIA_ISSUE_DATE,
   regaliaQuarterKey: "2026-Q4",
   scapiaMonthlySpend: 0, // derived from logged Scapia txns in current 25→24 cycle
-  kiwiNeonCycleSpend: 11849,
+  kiwiNeonCycleSpend: KIWI_NEON_SEED.spend,
+  kiwiNeonSeed: KIWI_NEON_SEED.date,
   goldThisMonthTxnsAt1k: 0,
   mrccThisCycleTxnsAt1500: 4,
   mrccThisCycleAmount: 9600,
@@ -547,6 +553,11 @@ export function loadState(): AppState {
   else if (st.kiwiYearKey !== kk) {
     st.kiwiYearKey = kk;
     st.kiwiNeonCycleSpend = 0;
+    changed = true;
+  }
+  if (st.kiwiNeonSeed !== KIWI_NEON_SEED.date) {
+    st.kiwiNeonSeed = KIWI_NEON_SEED.date;
+    st.kiwiNeonCycleSpend = KIWI_NEON_SEED.spend;
     changed = true;
   }
   // SBI online voucher year (~22 May from statement reset May→Jun 2026)
