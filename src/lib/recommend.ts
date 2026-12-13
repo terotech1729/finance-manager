@@ -855,9 +855,11 @@ function goldMilestoneBonus(input: RecommendInput, amt: number): { inr: number; 
   const perTxn = completing ? 580 : 580 / remainingTxns;
   return {
     inr: perTxn,
-    note: completing
-      ? `Completes the 6-txn Amex Gold milestone → +₹580 (1,000 MR). ${daysLeft}d left.`
-      : `Counts as txn ${done + 1}/6 of Amex Gold milestone (${daysLeft}d left) → +${inr(perTxn)} marginal`,
+    note:
+      (completing
+        ? `Completes the 6-txn Amex Gold milestone → +₹580 (1,000 MR). ${daysLeft}d left.`
+        : `Counts as txn ${done + 1}/6 of Amex Gold milestone (${daysLeft}d left) → +${inr(perTxn)} marginal`) +
+      amexPostingRisk(daysLeft),
   };
 }
 
@@ -905,16 +907,23 @@ function mrccMilestoneBonus(input: RecommendInput, amt: number): { inr: number; 
   if (!amtOpen && txnOpen) {
     label = `Amex MRCC (still need ${4 - txnsDone} more ≥₹1.5k txns)`;
   } else if (amtOpen && !txnOpen) {
-    label = "Amex MRCC (still need ₹20k amount — 4-txn done)";
+    label = txnsDone >= 4
+      ? "Amex MRCC (still need ₹20k amount — 4-txn done)"
+      : "Amex MRCC (under ₹1.5k — builds the ₹20k amount only)";
   } else if (txnOpen && txnsDone === 3) {
     label = "Amex MRCC (completes 4-txn monthly)";
   }
 
   return {
     inr: bonus,
-    note: `MRCC: ${notes.join("; ")} → +${inr(bonus)} marginal`,
+    note: `MRCC: ${notes.join("; ")} → +${inr(bonus)} marginal${amexPostingRisk(daysLeft)}`,
     label,
   };
+}
+
+/** Amex monthly bonuses go by posting date; swipes in the last few days can post next month. */
+function amexPostingRisk(daysLeft: number): string {
+  return daysLeft <= 3 ? " — month-end: confirm it posts this month (online/POS usually 1–3 days)" : "";
 }
 
 function ckRange(merchant: string, category: string): { mid: number; min: number; max: number; zone: string; flatInr?: number } | null {
@@ -2493,9 +2502,10 @@ function buildKiwiOption(input: RecommendInput, amt: number): RouteOption {
  * each valued with thresholdShare. The annual ₹4L / ₹5L / ₹7.5L milestones are scored
  * by the shared annual-milestone pass.
  */
-function regaliaUnlocks(input: RecommendInput, amt: number): { inr: number; notes: string[] } {
+function regaliaUnlocks(input: RecommendInput, amt: number): { inr: number; notes: string[]; firstTxn: boolean } {
   const notes: string[] = [];
   let total = 0;
+  let firstTxn = false;
   const q = input.regaliaQuarterSpend ?? 0;
   const today = parseToday(input);
 
@@ -2534,6 +2544,7 @@ function regaliaUnlocks(input: RecommendInput, amt: number): { inr: number; note
     !claimed(input, "regalia_first_txn_250")
   ) {
     total += REGALIA_FIRST_TXN_BONUS_INR;
+    firstTxn = true;
     notes.push(`First Regalia Gold transaction by 15 Jan → ${inr(REGALIA_FIRST_TXN_BONUS_INR)} (any amount — a small spend earns it too)`);
   }
   const welcomeEnd = new Date(issue.getTime() + REGALIA_WELCOME_DAYS * 86400_000);
@@ -2548,7 +2559,15 @@ function regaliaUnlocks(input: RecommendInput, amt: number): { inr: number; note
           : `Welcome: ${inr(ytd + amt)} / ₹1L — off pace for the 90-day window, not counted`
     );
   }
-  return { inr: total, notes };
+  return { inr: total, notes, firstTxn };
+}
+
+function buildRegaliaOptions(input: RecommendInput, amt: number, isForeign: boolean): RouteOption[] {
+  const out = buildRegaliaRoutes(input, amt, isForeign);
+  if (!regaliaUnlocks(input, amt).firstTxn) return out;
+  return out.map((o) =>
+    o.totalRewardInr > 0 ? { ...o, label: `${o.label} + ₹${REGALIA_FIRST_TXN_BONUS_INR} first-txn offer` } : o
+  );
 }
 
 /**
@@ -2556,7 +2575,7 @@ function regaliaUnlocks(input: RecommendInput, amt: number): { inr: number; note
  * plain 1.25% base. Rates are at the SmartBuy value (₹0.50/RP); Accor transfers roughly
  * double it, which the redemption range shows.
  */
-function buildRegaliaOptions(input: RecommendInput, amt: number, isForeign: boolean): RouteOption[] {
+function buildRegaliaRoutes(input: RecommendInput, amt: number, isForeign: boolean): RouteOption[] {
   const ch = input.channel;
   if (ch === "upi" || ch === "upi_normal" || amt < 1) return [];
   const merchant = input.merchant || "";
@@ -2767,17 +2786,18 @@ function applyForexNetting(options: RouteOption[], amt: number): void {
       o.baseRewardInr = 0;
       o.cons = [...o.cons, "No cashback at all on international spends since 26 Jul 2026"];
     }
-    const fee = amt * (fx / 100);
+    const fxGst = fx * 1.18;
+    const fee = amt * (fxGst / 100);
     const gross = o.baseRewardInr + o.bonusRewardInr;
     o.totalRewardInr = gross - fee;
     o.effectivePct = (o.totalRewardInr / amt) * 100;
-    if (o.worstCasePct != null) o.worstCasePct -= fx;
-    if (o.bestCasePct != null) o.bestCasePct -= fx;
+    if (o.worstCasePct != null) o.worstCasePct -= fxGst;
+    if (o.bestCasePct != null) o.bestCasePct -= fxGst;
     o.cons = [
       ...o.cons,
-      `Forex markup ${fx}% (−${inr(fee)}) netted into return`,
+      `Forex markup ${fx}% + 18% GST (−${inr(fee)}) netted into return`,
     ];
-    o.label = `${o.label} · net after ${fx}% forex`;
+    o.label = `${o.label} · net after ${fx}% forex + GST`;
     if (o.totalRewardInr < 0) {
       o.pros = [
         ...o.pros,
@@ -3079,7 +3099,7 @@ export function recommend(input: RecommendInput): RecommendationResult {
       const headroom = Math.max(0, BOB_5X_CAP_SPEND_INR - (input.bobCycleSpend5x ?? 0));
       const at5x = Math.min(amt, headroom);
       const at1x = amt - at5x;
-      const gross = at5x * 0.0375 + at1x * 0.0075;
+      const gross = (bob5xPct(input, amt) / 100) * amt;
       const grossPct = (gross / amt) * 100;
       const capped = at1x > 0;
       add({
@@ -4462,9 +4482,9 @@ function finalize(
   // Considered for EVERY eligible expense (not just generic), so the engine surfaces the high
   // value of completing a monthly milestone — esp. the final txn (full ₹500). Skipped for
   // Amex-excluded categories (fuel/insurance/rent/wallet/tax) which don't count.
-  // Skipped on foreign — 3.5% forex usually wipes thin monthly unlocks; use annual-completing
-  // Amex PT path (already added in the foreign block) when the unlock is large enough.
-  if (!isForeign && input.channel !== "upi" && input.channel !== "upi_normal") {
+  // Foreign rows are netted for the Amex markup in applyForexNetting, so a charge that
+  // completes ₹580–₹870 of monthly MR can still beat 0%-forex cards.
+  if (input.channel !== "upi" && input.channel !== "upi_normal") {
     const gB = amexExcluded(input.category || "", "amex_gold") ? null : goldMilestoneBonus(input, amt);
     if (gB && gB.inr > 0 && !options.some((o) => o.cardId === "amex_gold" && /milestone/i.test(o.label))) {
       options.push(mkOption(amt, {

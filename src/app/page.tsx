@@ -23,6 +23,7 @@ import { upcomingDeadlines, urgencyOf } from "@/lib/deadlines";
 import { findAnomalies } from "@/lib/anomalies";
 import { buildPlan, inferMonthlyCapacity } from "@/lib/planner";
 import { AskJarvis } from "@/components/AskJarvis";
+import { AmexChecklist } from "@/components/AmexChecklist";
 import type { Transaction, Holding } from "@/lib/types";
 import type { Trip } from "@/lib/travel/itinerary/trips";
 import type { Note } from "@/lib/notes";
@@ -317,6 +318,8 @@ export default function HomePage() {
           </div>
         )}
       </HudPanel>
+
+      <AmexChecklist state={state} today={todayLocal()} />
 
       <AskJarvis />
 
