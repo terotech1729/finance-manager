@@ -217,7 +217,7 @@ export default function MilestonesPage() {
                     <p className="text-xs text-fg-muted">
                       {(state.sbiFeeWaiverSpend || 0) >= 100000
                         ? "Hit — fee should reverse within ~10 days of the Oct levy."
-                        : `${inrExact(Math.max(0, 100000 - Math.round(state.sbiFeeWaiverSpend || 0)))} more to ₹1L eligible retail (excl. tax/rent). Next fee ~21 Oct 2026.`}
+                        : `${inrExact(Math.max(0, 100000 - Math.round(state.sbiFeeWaiverSpend || 0)))} more to ₹1L eligible retail (excl. tax/rent). Next fee ~21 Oct.`}
                     </p>
                   </div>
                 )}

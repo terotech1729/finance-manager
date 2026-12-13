@@ -64,6 +64,13 @@ const IDFC_INTL_EARN_CUT_DATE = "2026-10-26";
 /** BOB Eterna's 5× accelerator stops after 5,000 RP/cycle ≈ this much spend; the rest earns 1×. */
 const BOB_5X_CAP_SPEND_INR = 33000;
 
+/** BOB 5× rate on this spend, blended down to 0.75% for the part beyond the cycle's 5× allowance. */
+function bob5xPct(input: { bobCycleSpend5x?: number }, amt: number): number {
+  if (amt <= 0) return 3.75;
+  const at5x = Math.min(amt, Math.max(0, BOB_5X_CAP_SPEND_INR - (input.bobCycleSpend5x ?? 0)));
+  return (at5x * 3.75 + (amt - at5x) * 0.75) / amt;
+}
+
 /**
  * e-Pay Tax (income-tax e-Filing portal) Payment Gateway charges. Credit card is 0.85%
  * of the tax plus 18% GST on the fee, levied over and above the tax itself. UPI (BHIM-UPI),
@@ -557,23 +564,23 @@ function livePlusWelcomeBonus(input: RecommendInput, amt: number): { inr: number
   const spent = input.hsbcLivePlusWelcomeSpend ?? input.hsbcLivePlusYtdSpend ?? 0;
   if (spent >= LIVE_PLUS_WELCOME_SPEND) return null;
   const remaining = LIVE_PLUS_WELCOME_SPEND - spent;
-  const completes = spent + amt >= LIVE_PLUS_WELCOME_SPEND;
-  // Completing spend unlocks the full ₹1,000; partial builds stay thin pro-rata.
-  const inrVal = completes ? 1000 : 1000 * (Math.min(amt, remaining) / LIVE_PLUS_WELCOME_SPEND);
+  const share = thresholdShare(spent, amt, LIVE_PLUS_WELCOME_SPEND, 1000, issued, new Date(issued.getTime() + 30 * 86400_000), today);
   const spentLabel = inr(spent + Math.min(amt, remaining));
   return {
-    inr: inrVal,
-    note: completes
+    inr: share.inr,
+    note: share.completes
       ? `Completes ₹25k/30-day welcome → unlocks full ₹1,000 cashback (also need HSBC app login)`
-      : `Builds welcome ₹25k/30d (${spentLabel}/₹25k) → +${inr(inrVal)} marginal of ₹1k bonus`,
+      : share.reachable
+        ? `Builds welcome ₹25k/30d (${spentLabel}/₹25k) → +${inr(share.inr)} share of the ₹1k bonus`
+        : `Welcome ₹25k/30d off pace (${spentLabel}/₹25k) — not counted`,
   };
 }
 
 /** Post-reval: hospital + local transport (bus/metro) earn 0% — not even 1.5% base. */
 function livePlusZeroBase(merchant: string, category: string): boolean {
   const t = `${merchant} ${category}`.toLowerCase();
-  // Healthcare wording the MCC list doesn't spell out but HSBC bills under 8062.
-  if (/healthcare|clinic|doctor|dermat|derma|medical/.test(t)) return true;
+  // Only hospitals (MCC 8062) are excluded; clinics (8011/8099) and pharmacies (5912) still earn 1.5%.
+  if (/hospital|healthcare/.test(t)) return true;
   return livePlusExcluded(category, merchant).excluded;
 }
 
@@ -749,6 +756,49 @@ function daysLeftInMonth(iso?: string): number {
 }
 
 /**
+ * Whether a spend threshold is still reachable this period at the current pace.
+ * Too early in the period to judge a pace (first week) counts as reachable.
+ */
+function onPace(progress: number, amt: number, threshold: number, periodStart: Date, periodEnd: Date, today: Date): { reachable: boolean; projected: number } {
+  if (progress + amt >= threshold) return { reachable: true, projected: progress + amt };
+  const day = 86400_000;
+  const elapsed = Math.max(1, Math.floor((today.getTime() - periodStart.getTime()) / day) + 1);
+  const left = Math.max(0, Math.ceil((periodEnd.getTime() - today.getTime()) / day));
+  const projected = progress + amt + (progress / elapsed) * left;
+  return { reachable: elapsed <= 7 || projected >= threshold, projected };
+}
+
+/**
+ * The share of a threshold bonus this spend earns: the bonus is spread evenly over the
+ * spend still needed to reach the threshold (so every rupee you must route there carries
+ * the same value), and is zero when the current pace won't get there this period.
+ * Every spend-threshold milestone uses this, so cards compete on the same footing.
+ */
+function thresholdShare(
+  progress: number,
+  amt: number,
+  threshold: number,
+  bonusInr: number,
+  periodStart: Date,
+  periodEnd: Date,
+  today: Date
+): { inr: number; completes: boolean; reachable: boolean; projected: number } {
+  if (progress >= threshold || amt <= 0) return { inr: 0, completes: false, reachable: true, projected: progress };
+  const gap = threshold - progress;
+  const pace = onPace(progress, amt, threshold, periodStart, periodEnd, today);
+  const completes = amt >= gap;
+  const inr = pace.reachable ? bonusInr * (Math.min(amt, gap) / gap) : 0;
+  return { inr, completes, reachable: pace.reachable, projected: pace.projected };
+}
+
+function monthBounds(today: Date): [Date, Date] {
+  return [
+    new Date(today.getFullYear(), today.getMonth(), 1),
+    new Date(today.getFullYear(), today.getMonth() + 1, 0, 23, 59),
+  ];
+}
+
+/**
  * Marginal value (in ₹) of pushing this spend toward an unfinished milestone.
  * Returns an extra reward amount attributable to THIS transaction.
  */
@@ -761,18 +811,19 @@ function bobWelcomeBonus(input: RecommendInput, amt: number): { inr: number; com
   if (ytd >= target) return null;
   const remaining = target - ytd;
   const fillsGap = Math.min(amt, remaining);
-  const completes = amt >= remaining;
-  // Welcome is all-or-nothing: completing spend unlocks the full ₹2,500; partial spends
-  // get thin pro-rata so they don't drown Live+ 10% on tiny carts.
-  const bonusValue = completes ? 2500 : (fillsGap / target) * 2500;
   const daysLeft = 60 - daysSince(input.bobEternaIssueDate, input.today);
+  const today = parseToday(input);
+  const issue = new Date(`${input.bobEternaIssueDate}T12:00:00`);
+  const share = thresholdShare(ytd, amt, target, 2500, issue, new Date(issue.getTime() + 60 * 86400_000), today);
   return {
-    inr: bonusValue,
-    completes,
+    inr: share.inr,
+    completes: share.completes,
     left: remaining,
-    note: completes
+    note: share.completes
       ? `Completes ₹50K BOB welcome → unlocks full ₹2,500 (10k RP); ~${daysLeft}d left in window`
-      : `Fills ${inr(fillsGap)} of the ₹50K BOB welcome (${inr(remaining)} left, ~${daysLeft}d remaining) → +${inr(bonusValue)} pro-rata`,
+      : share.reachable
+        ? `Fills ${inr(fillsGap)} of the ₹50K BOB welcome (${inr(remaining)} left, ~${daysLeft}d remaining) → +${inr(share.inr)} share`
+        : `₹50K BOB welcome off pace (${inr(remaining)} left, ~${daysLeft}d remaining) — not counted`,
   };
 }
 
@@ -824,9 +875,17 @@ function mrccMilestoneBonus(input: RecommendInput, amt: number): { inr: number; 
     }
   }
   if (amtOpen) {
-    const fills = Math.min(amt, 20000 - amtDone);
-    bonus += (fills / 20000) * 580;
-    notes.push(`fills ${inr(fills)} of ₹20K amount`);
+    const today = parseToday(input);
+    const [ms, me] = monthBounds(today);
+    const share = thresholdShare(amtDone, amt, 20000, 580, ms, me, today);
+    bonus += share.inr;
+    notes.push(
+      share.completes
+        ? "completes ₹20K amount part"
+        : share.reachable
+          ? `${inr(amtDone + amt)} / ₹20K amount part`
+          : `₹20K amount part off pace (≈${inr(share.projected)} by month-end at this rate) — not counted`
+    );
   } else if (input.mrcc20kEnrolled === false && amtDone < 20000) {
     notes.push("₹20K amount bonus skipped — mark enrollment on Benefit claims if still active");
   } else if (txnOpen) {
@@ -923,7 +982,7 @@ function amazonTravelCardPct(kind: TravelKind, prime: boolean): number {
 type AddFn = (o: Partial<RouteOption> & { cardId: string; label: string; effectivePct: number }) => void;
 
 /** Prefer BOB for travel MCC earn; Live+ hotel/flight is only 1.5% (0% abroad). */
-function infinitePayCard(input: RecommendInput, travelMcc: boolean): {
+function infinitePayCard(input: RecommendInput, travelMcc: boolean, amt: number): {
   cardId: "bob_eterna" | "hsbc_live_plus";
   earnPct: number;
   earnNote: string;
@@ -931,7 +990,8 @@ function infinitePayCard(input: RecommendInput, travelMcc: boolean): {
   const bobHeadroom = Math.max(0, BOB_5X_CAP_SPEND_INR - (input.bobCycleSpend5x ?? 0));
   const bob5xOk = travelMcc && bobHeadroom >= 1000;
   if (bob5xOk) {
-    return { cardId: "bob_eterna", earnPct: 3.75, earnNote: "BOB 5× travel MCC (3.75%) — redeem RP later @ ₹0.25" };
+    const pct = +bob5xPct(input, amt).toFixed(2);
+    return { cardId: "bob_eterna", earnPct: pct, earnNote: `BOB 5× travel MCC (${pct}%) — redeem RP later @ ₹0.25` };
   }
   if (travelMcc) {
     return { cardId: "bob_eterna", earnPct: 0.75, earnNote: "BOB base 0.75% (5× headroom low) — still Infinite for Visa portal" };
@@ -951,7 +1011,7 @@ function addVisaInfiniteBenefitRoutes(
   merchCat: string
 ): void {
   const t = merchCat.toLowerCase();
-  const payTravel = infinitePayCard(input, kind === "hotel" || kind === "flight" || kind === "car");
+  const payTravel = infinitePayCard(input, kind === "hotel" || kind === "flight" || kind === "car", amt);
 
   if (kind === "hotel" || kind === "flight") {
     const offer = visaInfiniteOffer("inf-agoda");
@@ -1099,7 +1159,7 @@ function addVisaInfiniteBenefitRoutes(
     add({
       cardId: "hsbc_live_plus",
       label: "Live+ Reserve (DineWithTimesPrime) + Live+ 10% dining",
-      effectivePct: 10,
+      effectivePct: livePlusCashOnTxn(amt, input, true).pct,
       pros: [
         "Curated fine dining from 1 Aug 2026 (chef menus + comps)",
         "Still earns Live+ 10% dining toward ₹1,200/mo cap",
@@ -1116,7 +1176,7 @@ function addVisaInfiniteBenefitRoutes(
     add({
       cardId: "hsbc_live_plus",
       label: "Visa Infinite Premium Dining (Dine with Visa) + Live+ 10%",
-      effectivePct: 10,
+      effectivePct: livePlusCashOnTxn(amt, input, true).pct,
       pros: ["Visa exclusive dining program", "Live+ 10% dining cashback"],
       cons: ["Must use Visa dining offer flow", "Shared ₹1,200/mo 10% cap", "Only if this restaurant is on the exclusive list"],
       rationale: "Dine with Visa portal + Live+ 10% when the restaurant is on the exclusive list — not for a normal POS meal.",
@@ -1136,9 +1196,7 @@ function addVisaInfiniteBenefitRoutes(
       const offer = visaInfiniteOffer("inf-sephora");
       const discPct = 10;
       const discInr = amt * (discPct / 100);
-      const used = input.livePlusAccelCashbackUsedThisMonth ?? 0;
-      const headroom = Math.max(0, LIVE_PLUS_ACCEL_CAP_INR - used);
-      const liveCash = Math.min(amt * (LIVE_PLUS_ACCEL_PCT / 100), headroom);
+      const liveCash = livePlusCashOnTxn(amt, input, true).inr;
       add({
         cardId: "hsbc_live_plus",
         label: "Visa Infinite → Sephora (10% portal) + Live+ shopping",
@@ -1160,9 +1218,7 @@ function addVisaInfiniteBenefitRoutes(
       const offer = visaInfiniteOffer("inf-ajio-luxe");
       const discInr = Math.min(amt * 0.08, 4500);
       const need = amt >= 10000;
-      const used = input.livePlusAccelCashbackUsedThisMonth ?? 0;
-      const headroom = Math.max(0, LIVE_PLUS_ACCEL_CAP_INR - used);
-      const liveCash = Math.min(amt * (LIVE_PLUS_ACCEL_PCT / 100), headroom);
+      const liveCash = livePlusCashOnTxn(amt, input, true).inr;
       add({
         cardId: "hsbc_live_plus",
         label: need
@@ -1345,8 +1401,8 @@ function addExhaustiveTravelRoutes(
   if (kind === "hotel") {
     const agoda = ckInrForStore("Agoda", "Hotels", amt, ckOverride);
     if (agoda) {
-      const bobInr = bob5xOk ? amt * 0.0375 : amt * 0.0075;
-      const bobPct = bob5xOk ? 3.75 : 0.75;
+      const bobInr = amt * (bob5xOk ? bob5xPct(input, amt) : 0.75) / 100;
+      const bobPct = bob5xOk ? +bob5xPct(input, amt).toFixed(2) : 0.75;
       add({
         cardId: "bob_eterna",
         label: `Cashkaro → Agoda + BOB ${bobPct}% travel 5× (MCC auto)`,
@@ -1371,7 +1427,7 @@ function addExhaustiveTravelRoutes(
     }
     const booking = ckInrForStore("Booking.com", "Hotels", amt, ckOverride);
     if (booking) {
-      const bobInr = bob5xOk ? amt * 0.0375 : amt * 0.0075;
+      const bobInr = amt * (bob5xOk ? bob5xPct(input, amt) : 0.75) / 100;
       add({
         cardId: "bob_eterna",
         label: `Cashkaro → Booking.com + BOB ${bob5xOk ? "5×" : "base"}`,
@@ -1386,7 +1442,7 @@ function addExhaustiveTravelRoutes(
     }
     const mmtH = ckInrForStore("MakeMyTrip", "Hotels", amt, ckOverride);
     if (mmtH) {
-      const bobInr = bob5xOk ? amt * 0.0375 : amt * 0.0075;
+      const bobInr = amt * (bob5xOk ? bob5xPct(input, amt) : 0.75) / 100;
       add({
         cardId: "bob_eterna",
         label: `Cashkaro → MMT hotels (${mmtH.note}) + BOB`,
@@ -1401,7 +1457,7 @@ function addExhaustiveTravelRoutes(
     }
     const ctH = ckInrForStore("Cleartrip", "Hotels", amt, ckOverride);
     if (ctH) {
-      const bobInr = bob5xOk ? amt * 0.0375 : amt * 0.0075;
+      const bobInr = amt * (bob5xOk ? bob5xPct(input, amt) : 0.75) / 100;
       add({
         cardId: "bob_eterna",
         label: `Cashkaro → Cleartrip hotels + BOB 5×`,
@@ -1454,7 +1510,7 @@ function addExhaustiveTravelRoutes(
   if (kind === "flight") {
     const ctF = ckInrForStore("Cleartrip", "Flights", amt, ckOverride);
     if (ctF) {
-      const bobInr = bob5xOk ? amt * 0.0375 : amt * 0.0075;
+      const bobInr = amt * (bob5xOk ? bob5xPct(input, amt) : 0.75) / 100;
       add({
         cardId: "bob_eterna",
         label: `Cashkaro → Cleartrip flights + BOB ${bob5xOk ? "5×" : "base"}`,
@@ -1469,7 +1525,7 @@ function addExhaustiveTravelRoutes(
     }
     const mmtF = ckInrForStore("MakeMyTrip", "Flights", amt, ckOverride);
     if (mmtF) {
-      const bobInr = bob5xOk ? amt * 0.0375 : amt * 0.0075;
+      const bobInr = amt * (bob5xOk ? bob5xPct(input, amt) : 0.75) / 100;
       add({
         cardId: "bob_eterna",
         label: `Cashkaro → MMT flights + BOB`,
@@ -1537,7 +1593,7 @@ function addExhaustiveTravelRoutes(
   if (kind === "bus") {
     const rb = ckInrForStore("RedBus", "Bus", amt, ckOverride);
     if (rb) {
-      const bobInr = bob5xOk ? amt * 0.0375 : amt * 0.0075;
+      const bobInr = amt * (bob5xOk ? bob5xPct(input, amt) : 0.75) / 100;
       add({
         cardId: "bob_eterna",
         label: `Cashkaro → RedBus + BOB`,
@@ -1798,10 +1854,17 @@ function amazonPayable(category: string, merchant: string): boolean {
   return /utilit|electric|mobile|recharge|broadband|\btv\b|dth|\bgas\b|water|amazon|bookmyshow|\bbms\b|movie|flight|hotel|bus|train|travel/.test(c);
 }
 
-/** Categories where Amex earns no MR AND doesn't count toward Amex milestones. */
-function amexExcluded(category: string): boolean {
+/** Amex India: 1 MR per ₹50 on every personal card, valued at the catalogue's ₹/MR. */
+const AMEX_BASE_PCT = (1 / 50) * (getCardById("amex_mrcc")?.pointValue ?? 0.58) * 100;
+
+/**
+ * Categories where Amex earns no MR AND doesn't count toward Amex milestones.
+ * Utilities earn on Gold (capped 10,000 MR/month) but nothing on MRCC / Platinum Travel.
+ */
+function amexExcluded(category: string, cardId?: string): boolean {
   const c = category.toLowerCase();
-  return /fuel|petrol|diesel|insurance|\brent\b|wallet|\btax\b|govt|government|emi/.test(c);
+  if (/utilit|electric|\bwater\b|\bgas\b/.test(c) && cardId !== "amex_gold") return true;
+  return /fuel|petrol|diesel|insurance|\brent\b|wallet|\btax\b|govt|government|\bemi\b/.test(c);
 }
 
 /** Year-to-date spend tracked for each card's annual milestone. */
@@ -1823,12 +1886,9 @@ function ytdForCard(cardId: string, input: RecommendInput): number {
  *
  *  1. Completing spend → full unlock value for EVERY threshold this spend crosses
  *     (e.g. Amex PT at ₹1.84L + ₹2.2L clears both ₹1.9L and ₹4L — sum both rewards).
- *  2. Otherwise → pro-rata of the FULL next threshold (reward × amt/threshold).
- *
- * Never use reward×amt/remaining for non-completing spends: when ~₹16k is left on a
- * ₹90k fee-waiver, that formula attributed ~16% on a ₹400 Swiggy order and beat Live+
- * 10% statement cash. Pro-rata keeps a light steer (Amex PT / fee waivers) without
- * outranking liquid category cashback.
+ *  2. Last stretch (≤ max(₹15k, 5%) left) → reward × amt / remaining, like thresholdShare.
+ *  3. Further out → light pro-rata of the full threshold (reward × amt / threshold):
+ *     a year-long pace is too uncertain to spread the unlock over a big gap.
  */
 function parseToday(input: RecommendInput): Date {
   const raw = input.today;
@@ -1896,17 +1956,20 @@ function annualMilestoneBonus(
         thresholds: [threshold],
       };
     }
-    const thin = reward * (amt / threshold);
-    if (thin < 0.5) return null;
     const closeBand = Math.max(15000, threshold * 0.05);
     if (remaining <= closeBand) {
+      // Last stretch: the unlock now hinges on exactly this remaining spend, so spread it
+      // over the gap — the same rule as monthly / quarterly / welcome thresholds.
+      const share = reward * (amt / remaining);
       return {
-        inr: thin,
-        note: `Near ${short}'s ${inr(threshold)} (${inr(remaining)} left) — this spend doesn't finish it (+${inr(thin)} thin). Prefer a spend ≥${inr(remaining)} to unlock ${inr(reward)}.`,
+        inr: share,
+        note: `Near ${short}'s ${inr(threshold)} (${inr(remaining)} left) → +${inr(share)} share of the ${inr(reward)} unlock`,
         threshold,
         kind: "close",
       };
     }
+    const thin = reward * (amt / threshold);
+    if (thin < 0.5) return null;
     return {
       inr: thin,
       note: `Builds ${short}'s ${inr(threshold)} (${inr(remaining)} left) → +${inr(thin)} of ${inr(reward)} pro-rata`,
@@ -1915,21 +1978,33 @@ function annualMilestoneBonus(
     };
   };
 
-  // SBI fee waiver is a separate counter from online voucher YTD.
+  // SBI: the fee waiver (all eligible retail) and the online voucher ladder are separate
+  // counters, so one spend can progress both — score each and add them.
   if (cardId === "sbi_simplyclick") {
-    if (sbiFeeWaiverEligible(input.category || "", input.merchant || "")) {
-      const fee = scoreGap(input.sbiFeeWaiverSpend ?? 0, 100000, 589, "fee waiver");
-      if (fee) {
-        if (fee.kind === "completing") {
-          return { ...fee, note: `Completes SBI fee-waiver ₹1L eligible retail → ~${inr(589)} fee saved` };
-        }
-        return fee;
-      }
+    let fee = sbiFeeWaiverEligible(input.category || "", input.merchant || "")
+      ? scoreGap(input.sbiFeeWaiverSpend ?? 0, 100000, 589, "fee waiver")
+      : null;
+    if (fee?.kind === "completing") {
+      fee = { ...fee, note: `Completes SBI fee-waiver ₹1L eligible retail → ~${inr(589)} fee saved` };
     }
+    const vouchers = input.channel === "online" ? milestoneLadder() : null;
+    if (fee && vouchers) {
+      return {
+        ...(vouchers.kind === "completing" ? vouchers : fee),
+        inr: fee.inr + vouchers.inr,
+        note: `${fee.note}; ${vouchers.note}`,
+      };
+    }
+    return fee ?? vouchers;
   }
+  return milestoneLadder();
 
+  function milestoneLadder(): ReturnType<typeof scoreGap> {
   const ytd = ytdForCard(cardId, input);
-  const ms = liveAnnualMilestones(input.today).filter((m) => m.cardId === cardId).slice().sort((a, b) => a.threshold - b.threshold);
+  // Welcome bonuses have their own windowed scorers (bobWelcomeBonus / livePlusWelcomeBonus).
+  const ms = liveAnnualMilestones(input.today)
+    .filter((m) => m.cardId === cardId && !/welcome/i.test(m.reward))
+    .sort((a, b) => a.threshold - b.threshold);
   // Trust spend first. Ignore stale catalog `m.hit` and stale milestonesHit when YTD is still below the threshold
   // (e.g. Amex PT 1.9L was seeded as hit while till-date was still ~₹1.84L → wrongly jumped to 4L).
   const isUnlocked = (threshold: number) => ytd >= threshold;
@@ -1963,6 +2038,7 @@ function annualMilestoneBonus(
   const next = ms.find((m) => !isUnlocked(m.threshold));
   if (!next) return null;
   return scoreGap(ytd, next.threshold, next.rewardValueInr, next.reward);
+  }
 }
 
 function milestoneCompletesLabel(short: string, mb: { kind: string; threshold: number; thresholds?: number[]; note?: string }): string {
@@ -2254,10 +2330,46 @@ function scapiaExcluded(cat: string, merchant: string): { excluded: boolean; rea
  */
 function neonLifetimeCashbackInr(ytd: number): number {
   if (ytd <= 0) return 0;
-  if (ytd < 50000) return ytd * 0.02;
-  if (ytd < 100000) return ytd * 0.03;
-  if (ytd < 150000) return ytd * 0.04;
-  return 150000 * 0.05 + (ytd - 150000) * 0.02;
+  // Each passed milestone resets the total to rate × threshold; spend after it earns the 2% instant.
+  const passed = [...NEON_TIERS].reverse().find(([t]) => ytd >= t);
+  if (!passed) return ytd * 0.02;
+  return passed[0] * passed[1] + (ytd - passed[0]) * 0.02;
+}
+
+const NEON_TIERS: readonly [number, number][] = [[50000, 0.03], [100000, 0.04], [150000, 0.05]];
+
+/**
+ * Value of `amt` of eligible Kiwi spend at Neon YTD `k`. Toward a milestone that is on
+ * pace for this Neon year (1 Apr–31 Mar), the gap between "milestone total" and cashback
+ * earned so far is spread over the spend still needed — the same rule as every other
+ * threshold. Off pace, or past ₹1.5L, only the instant rate counts.
+ */
+function neonMarginal(
+  k: number,
+  amt: number,
+  instantRate: number,
+  today: Date
+): { inr: number; next?: { threshold: number; rate: number; reachable: boolean; projected: number } } {
+  const y = today.getMonth() >= 3 ? today.getFullYear() : today.getFullYear() - 1;
+  const start = new Date(y, 3, 1);
+  const end = new Date(y + 1, 2, 31, 23, 59);
+  let x = k;
+  let left = amt;
+  let v = 0;
+  let next: { threshold: number; rate: number; reachable: boolean; projected: number } | undefined;
+  while (left > 0) {
+    const tier = NEON_TIERS.find(([t]) => t > x);
+    if (!tier) { v += left * instantRate; break; }
+    const [t, rate] = tier;
+    const pace = onPace(x, left, t, start, end, today);
+    next ??= { threshold: t, rate, reachable: pace.reachable, projected: pace.projected };
+    if (!pace.reachable) { v += left * instantRate; break; }
+    const seg = Math.min(left, t - x);
+    v += (rate * t - neonLifetimeCashbackInr(x)) * (seg / (t - x));
+    x += seg;
+    left -= seg;
+  }
+  return { inr: v, next };
 }
 
 function neonRateLabel(ytd: number): string {
@@ -2270,9 +2382,9 @@ function neonRateLabel(ytd: number): string {
 /**
  * Build the Kiwi route option with correct Neon mechanics:
  *  - exclusion-aware (0% + reason for excluded MCCs)
- *  - 2% on in-person UPI scan & pay; 0.5% on online redirect
- *  - milestone value = lifetime CB after this spend − lifetime CB before
- *    (true-up minus cashback already earned — NOT “5% on this txn”)
+ *  - 2% on UPI scan & pay; 0.5% when a website / app redirects to Kiwi
+ *  - both count toward Neon; milestone value via neonMarginal (true-up minus
+ *    cashback already earned — never “5% on this txn”)
  */
 function buildKiwiOption(input: RecommendInput, amt: number): RouteOption {
   const cat = (input.category || "").toLowerCase();
@@ -2296,14 +2408,6 @@ function buildKiwiOption(input: RecommendInput, amt: number): RouteOption {
       label: "YES Bank Kiwi (excluded category)", effectivePct: 0,
       cons: [`Kiwi Neon excludes ${exc.reason} from BOTH cashback AND milestone spends — this earns 0 Kiwis and does not progress your ₹50K / ₹1L / ₹1.5L milestones.`],
       rationale: `Even via Kiwi UPI, ${exc.reason} are on Kiwi's exclusion list, so this transaction earns nothing and is not counted toward Neon milestones.`,
-    });
-  }
-
-  if (ch === "online") {
-    return opt({
-      label: "YES Bank Kiwi (online redirect, 0.5%)", effectivePct: 0.5, worstCasePct: 0, bestCasePct: 0.5,
-      cons: ["Online (card-not-present) earns only 0.5% via Kiwi, and only if the merchant supports Kiwi's redirect (most don't). Kiwi shines on in-person UPI scan & pay."],
-      rationale: "For card-not-present online checkout, Kiwi only earns 0.5% (and rarely supports the merchant). A dedicated card usually wins here.",
     });
   }
 
@@ -2337,13 +2441,50 @@ function buildKiwiOption(input: RecommendInput, amt: number): RouteOption {
 
   const k = Math.max(0, input.kiwiNeonCycleSpend ?? 0);
   const after = k + amt;
-  const beforeCb = neonLifetimeCashbackInr(k);
-  const afterCb = neonLifetimeCashbackInr(after);
-  const marginalInr = Math.max(0, afterCb - beforeCb);
-  const instantInr = amt * 0.02;
-  // True-up only (milestone credit ≈ rate×YTD − CB already earned). Never treat as “5% on this txn”.
+  // Kiwi pays 0.5% whenever a site or app hands the payment over to Kiwi, 2% only when a QR is scanned.
+  const online = ch === "online" || ch === "merchant_app";
+  const instantRate = online ? 0.005 : 0.02;
+  const today = parseToday(input);
+  const neon = neonMarginal(k, amt, instantRate, today);
+  const instantInr = amt * instantRate;
+  const marginalInr = Math.max(instantInr, neon.inr);
+  // Milestone share only (milestone credit = rate × eligible spend − cashback already earned).
   const trueUpInr = Math.max(0, marginalInr - instantInr);
   const effective = amt > 0 ? (marginalInr / amt) * 100 : 0;
+  const scanInr = Math.max(amt * 0.02, neonMarginal(k, amt, 0.02, today).inr);
+  const nextNote = neon.next
+    ? neon.next.reachable
+      ? `On pace for Neon ₹${(neon.next.threshold / 1000).toFixed(0)}k (≈${inr(neon.next.projected)} by 31 Mar) — every eligible rupee toward it is worth ${(neon.next.rate * 100).toFixed(0)}% once the true-up lands, online or scan`
+      : `Neon ₹${(neon.next.threshold / 1000).toFixed(0)}k needs ${inr(neon.next.threshold - k)} more by 31 Mar; your pace projects ≈${inr(neon.next.projected)}, so only the instant ${(instantRate * 100).toFixed(1)}% is counted`
+    : "";
+
+  if (online) {
+    return opt({
+      label: trueUpInr > 0
+        ? `YES Bank Kiwi — UPI at checkout (0.5% + Neon ${(neon.next?.rate ?? 0) * 100}% progress)`
+        : "YES Bank Kiwi — UPI at checkout (0.5%)",
+      effectivePct: +effective.toFixed(2),
+      baseRewardInr: instantInr,
+      bonusRewardInr: trueUpInr,
+      worstCasePct: 0.5,
+      bestCasePct: +((scanInr / amt) * 100).toFixed(2),
+      pros: [
+        "Website UPI payments count as Neon eligible spend, same as scan & pay — only the instant rate differs (0.5% vs 2%)",
+        nextNote,
+        "On a laptop, picking 'UPI QR' and scanning it with the Kiwi app is a scan & pay — usually the 2% rate",
+      ].filter(Boolean),
+      cons: [
+        "Instant cashback on a redirect from the merchant's site to Kiwi is only 0.5%",
+        "Needs the checkout to offer UPI",
+      ],
+      steps: [
+        "At checkout choose UPI",
+        "Phone: pick Kiwi in the UPI app list. Laptop: choose the UPI QR and scan it in the Kiwi app (scan & pay rate)",
+        `Pay ${inr(amt)} from the Kiwi RuPay credit card`,
+      ],
+      rationale: `Kiwi pays 0.5% instant on online UPI, but the spend still counts toward Neon's 3% / 4% / 5% year true-up. ${nextNote}.`,
+    });
+  }
 
   const crossed: string[] = [];
   if (k < 50000 && after >= 50000) crossed.push("₹50k → 3% true-up");
@@ -2355,19 +2496,15 @@ function buildKiwiOption(input: RecommendInput, amt: number): RouteOption {
     mileNote = "All three Neon milestones already cleared — this txn earns flat 2% instant only (not 5%).";
   } else if (crossed.length) {
     mileNote = `Neon milestone true-up on crossing ${crossed.join(" + ")}: credit = milestone% × eligible YTD − cashback already earned (incl. your ongoing 2%). Not ${crossed.includes("₹1.5L → 5% true-up") ? "5%" : "a higher %"} on this txn alone. Spends after ₹1.5L stay at 2%.`;
-  } else if (k < 50000) {
-    mileNote = `Toward Neon ₹50k (₹${Math.round(k).toLocaleString("en-IN")}/₹50k). Ranking uses 2% instant until you actually complete a threshold.`;
-  } else if (k < 100000) {
-    mileNote = `Past ₹50k (3% true-up done). Next ₹${Math.round(100000 - k).toLocaleString("en-IN")} to ₹1L unlocks a 4% YTD true-up (minus CB already earned) — not 5% on this txn.`;
   } else {
-    mileNote = `Past ₹1L (4% true-up done). Next ₹${Math.round(150000 - k).toLocaleString("en-IN")} to ₹1.5L unlocks a 5% YTD true-up (minus CB already earned). Further spends after that stay at 2%.`;
+    mileNote = nextNote;
   }
 
   const completing = crossed.length > 0;
 
   return opt({
-    label: completing
-      ? `YES Bank Kiwi — UPI scan & pay (2% + Neon true-up ₹${Math.round(trueUpInr).toLocaleString("en-IN")})`
+    label: trueUpInr > 0
+      ? `YES Bank Kiwi — UPI scan & pay (2% + Neon ${completing ? "true-up" : "progress"} ₹${Math.round(trueUpInr).toLocaleString("en-IN")})`
       : "YES Bank Kiwi — UPI scan & pay (2%)",
     effectivePct: +effective.toFixed(2),
     baseRewardInr: instantInr,
@@ -2401,9 +2538,9 @@ function buildKiwiOption(input: RecommendInput, amt: number): RouteOption {
 
 /**
  * One-off unlocks this Regalia Gold spend completes: the ₹1.5L quarterly voucher, the
- * ₹60K quarter that buys next quarter's domestic lounges, and the ₹1L/90-day welcome.
- * Only completing spends score — partial progress is a note, not money. The annual
- * ₹4L / ₹5L / ₹7.5L milestones are scored by the shared annual-milestone pass.
+ * ₹60K quarter that buys next quarter's domestic lounges, and the ₹1L/90-day welcome,
+ * each valued with thresholdShare. The annual ₹4L / ₹5L / ₹7.5L milestones are scored
+ * by the shared annual-milestone pass.
  */
 function regaliaUnlocks(input: RecommendInput, amt: number): { inr: number; notes: string[] } {
   const notes: string[] = [];
@@ -2411,31 +2548,46 @@ function regaliaUnlocks(input: RecommendInput, amt: number): { inr: number; note
   const q = input.regaliaQuarterSpend ?? 0;
   const today = parseToday(input);
 
-  if (q < REGALIA_QUARTER_MILESTONE_INR && q + amt >= REGALIA_QUARTER_MILESTONE_INR) {
-    total += REGALIA_QUARTER_VOUCHER_INR;
+  const qs = quarterStart(today);
+  const qe = new Date(qs.getFullYear(), qs.getMonth() + 3, 0, 23, 59);
+  const issue = new Date(`${input.regaliaIssueDate || REGALIA_ISSUE_DATE}T12:00:00`);
+  // Pace is measured from when the card could first be used, not from the quarter start.
+  const paceFrom = issue > qs ? issue : qs;
+
+  const voucher = thresholdShare(q, amt, REGALIA_QUARTER_MILESTONE_INR, REGALIA_QUARTER_VOUCHER_INR, paceFrom, qe, today);
+  if (voucher.completes) {
     notes.push(`Completes ₹1.5L this quarter → ${inr(REGALIA_QUARTER_VOUCHER_INR)} voucher — Marriott, Myntra, Nykaa, M&S or Reliance Digital (claim on SmartBuy within 60 days of quarter-end)`);
   } else if (q < REGALIA_QUARTER_MILESTONE_INR) {
-    notes.push(`${inr(q + amt)} / ₹1.5L this quarter toward the ${inr(REGALIA_QUARTER_VOUCHER_INR)} voucher`);
+    notes.push(
+      voucher.reachable
+        ? `${inr(q + amt)} / ₹1.5L this quarter → +${inr(voucher.inr)} share of the ${inr(REGALIA_QUARTER_VOUCHER_INR)} voucher`
+        : `${inr(q + amt)} / ₹1.5L this quarter — off pace for the voucher, not counted`
+    );
   }
+  total += voucher.inr;
 
   // A card opened in a quarter's last month gets the next quarter's lounges without the gate.
-  const issue = new Date(`${input.regaliaIssueDate || REGALIA_ISSUE_DATE}T12:00:00`);
   const exemptNext =
     quarterStart(issue).getTime() === quarterStart(today).getTime() && issue.getMonth() % 3 === 2;
-  if (!exemptNext && q < REGALIA_LOUNGE_GATE_INR && q + amt >= REGALIA_LOUNGE_GATE_INR) {
-    total += REGALIA_LOUNGE_QUARTER_VALUE_INR;
-    notes.push(`Clears ₹60K this quarter → 3 domestic lounge visits in ${nextQuarterLabel(today)}`);
+  if (!exemptNext) {
+    const lounge = thresholdShare(q, amt, REGALIA_LOUNGE_GATE_INR, REGALIA_LOUNGE_QUARTER_VALUE_INR, paceFrom, qe, today);
+    total += lounge.inr;
+    if (lounge.completes) notes.push(`Clears ₹60K this quarter → 3 domestic lounge visits in ${nextQuarterLabel(today)}`);
+    else if (lounge.inr > 0) notes.push(`+${inr(lounge.inr)} share of next quarter's lounge access (₹60K gate)`);
   }
 
-  const daysIn = Math.floor((today.getTime() - issue.getTime()) / 86400_000);
   const ytd = input.regaliaYtdSpend ?? 0;
-  if (daysIn >= 0 && daysIn <= REGALIA_WELCOME_DAYS && ytd < REGALIA_WELCOME_SPEND_INR) {
-    if (ytd + amt >= REGALIA_WELCOME_SPEND_INR) {
-      total += REGALIA_WELCOME_VALUE_INR;
-      notes.push("Completes ₹1L in 90 days → Swiggy One + MMT Black Gold memberships");
-    } else {
-      notes.push(`Welcome: ${inr(ytd + amt)} / ₹1L within 90 days of issue`);
-    }
+  const welcomeEnd = new Date(issue.getTime() + REGALIA_WELCOME_DAYS * 86400_000);
+  if (today >= issue && today <= welcomeEnd && ytd < REGALIA_WELCOME_SPEND_INR) {
+    const welcome = thresholdShare(ytd, amt, REGALIA_WELCOME_SPEND_INR, REGALIA_WELCOME_VALUE_INR, issue, welcomeEnd, today);
+    total += welcome.inr;
+    notes.push(
+      welcome.completes
+        ? "Completes ₹1L in 90 days → Swiggy One + MMT Black Gold memberships"
+        : welcome.reachable
+          ? `Welcome: ${inr(ytd + amt)} / ₹1L within 90 days → +${inr(welcome.inr)} share`
+          : `Welcome: ${inr(ytd + amt)} / ₹1L — off pace for the 90-day window, not counted`
+    );
   }
   return { inr: total, notes };
 }
@@ -3038,7 +3190,7 @@ export function recommend(input: RecommendInput): RecommendationResult {
     add({
       cardId: "bob_eterna",
       label: "BOB Eterna POS (~0.75%–3.75% if travel MCC)",
-      effectivePct: 3.75,
+      effectivePct: bob5xPct(input, amt),
       worstCasePct: 0.75,
       bestCasePct: 3.75,
       pros: ["Often codes as travel / hotel MCC → 5×", "Widely accepted Visa"],
@@ -3098,7 +3250,7 @@ export function recommend(input: RecommendInput): RecommendationResult {
           add({
             cardId: "bob_eterna",
             label: "Cashkaro → BOB Eterna 5× online (3.75%)",
-            effectivePct: 3.75 + ck.mid * 0.85,
+            effectivePct: bob5xPct(input, amt) + ck.mid * 0.85,
             cashkaroSuggested: true,
             pros: ["BOB 5× online + Cashkaro"],
             cons: ["Worse than Live+ 10% when accel headroom remains"],
@@ -3241,11 +3393,11 @@ export function recommend(input: RecommendInput): RecommendationResult {
     const goldBonus = goldMilestoneBonus(input, amt);
     add({
       cardId: "amex_gold",
-      label: goldBonus ? "Amex Gold (1% + fills 6-txn milestone)" : "Amex Gold (1%, milestone N/A)",
-      effectivePct: 1.0 + (goldBonus ? (goldBonus.inr / amt) * 100 : 0),
-      baseRewardInr: amt * 0.01,
+      label: goldBonus ? `Amex Gold (${AMEX_BASE_PCT.toFixed(2)}% + fills 6-txn milestone)` : `Amex Gold (${AMEX_BASE_PCT.toFixed(2)}%, milestone N/A)`,
+      effectivePct: AMEX_BASE_PCT + (goldBonus ? (goldBonus.inr / amt) * 100 : 0),
+      baseRewardInr: amt * AMEX_BASE_PCT / 100,
       bonusRewardInr: goldBonus?.inr ?? 0,
-      pros: goldBonus ? ["1 MR/₹50 = 1% on utilities", goldBonus.note] : ["1 MR/₹50 = 1% on utilities"],
+      pros: [`1 MR/₹50 = ${AMEX_BASE_PCT.toFixed(2)}% on utilities (Gold only; capped 10,000 MR/month)`, ...(goldBonus ? [goldBonus.note] : [])],
       cons: amt < 1000
         ? ["< ₹1,000 → does NOT count toward the 6-txn milestone"]
         : goldBonus ? ["Worse yield than Live+ 10%"] : ["Monthly 6-txn milestone already hit"],
@@ -3310,8 +3462,8 @@ export function recommend(input: RecommendInput): RecommendationResult {
     const bobWelcome = bobWelcomeBonus(input, amt);
     if (bobWelcome && !cat.includes("rent")) {
       add({
-        cardId: "bob_eterna", label: "BOB Eterna (welcome push)", effectivePct: 0.75 + (bobWelcome.inr / amt) * 100,
-        baseRewardInr: amt * 0.0075, bonusRewardInr: bobWelcome.inr,
+        cardId: "bob_eterna", label: "BOB Eterna (welcome push)", effectivePct: (bobWelcome.inr / amt) * 100,
+        baseRewardInr: 0, bonusRewardInr: bobWelcome.inr,
         pros: [bobWelcome.note, "All spends count toward ₹50K welcome"],
         cons: ["Insurance/rent/tax earn no base RP, but DO count toward welcome milestone"],
         rationale: "Inside BOB welcome window, even excluded-category spends count toward the ₹50K milestone.",
@@ -3320,11 +3472,11 @@ export function recommend(input: RecommendInput): RecommendationResult {
     }
     if (!cat.includes("rent")) {
       add({
-        cardId: "idfc_indigo", label: "Pay direct on insurer / PolicyBazaar (or NEFT) — IDFC ~0.33%", effectivePct: 0.33,
+        cardId: "idfc_indigo", label: "Pay direct on insurer / PolicyBazaar (or NEFT) — IDFC ~0.23%", effectivePct: 0.5 * 0.45,
         pros: ["Paying the insurer/PolicyBazaar directly avoids the platform convenience fee"],
         cons: ["Insurance earns little on any card"],
         rationale: "Insurance MCCs earn almost nothing — pay the insurer directly or NEFT/UPI.",
-        steps: ["Pay on the insurer's site / PolicyBazaar directly", "Use IDFC (~0.33%) or NEFT/UPI"],
+        steps: ["Pay on the insurer's site / PolicyBazaar directly", "Use IDFC (0.5 BluChip/₹100 ≈ 0.23%) or NEFT/UPI"],
       });
     }
     return finalize(options, input, amt, isForeign, ck);
@@ -3383,7 +3535,7 @@ export function recommend(input: RecommendInput): RecommendationResult {
     add({
       cardId: "bob_eterna",
       label: "BOB Eterna 5× dining/online (~3.75%) — backup if Live+ cap full",
-      effectivePct: 3.75,
+      effectivePct: bob5xPct(input, amt),
       pros: ["LTF", "5× dining / online shopping"],
       cons: ["5× cap ~₹33k/cycle", "~6pp worse than HSBC Live+ 10%"],
       rationale: "Backup if Live+'s shared ₹1,200/mo accelerated cap is already used this month.",
@@ -3474,7 +3626,7 @@ export function recommend(input: RecommendInput): RecommendationResult {
   // ============ RIDES / PLAYO (UPI scan) ============
   if (cat.includes("ride") || cat.includes("cab") || cat.includes("playo") || cat.includes("sports") ||
       merchant.includes("uber") || merchant.includes("rapido") || merchant.includes("ola") || merchant.includes("playo")) {
-    options.push(buildKiwiOption({ ...input, channel: input.channel === "online" ? "upi" : input.channel }, amt));
+    options.push(buildKiwiOption(input, amt));
     add({
       cardId: "upi",
       label: "Normal PhonePe / GPay UPI — 0%",
@@ -3579,8 +3731,8 @@ export function recommend(input: RecommendInput): RecommendationResult {
       add({
         cardId: "amex_mrcc",
         label: "Consider Amex MRCC for this ≥₹1.5k spend (cycle milestone) — not via Amazon GC",
-        effectivePct: 0.78 + (mrccB.inr / amt) * 100,
-        baseRewardInr: amt * 0.0078,
+        effectivePct: AMEX_BASE_PCT + (mrccB.inr / amt) * 100,
+        baseRewardInr: amt * AMEX_BASE_PCT / 100,
         bonusRewardInr: mrccB.inr,
         pros: [mrccB.note, "Better on Flipkart/Myntra/big tickets than inventing Amazon vouchers"],
         cons: [
@@ -3771,8 +3923,8 @@ export function recommend(input: RecommendInput): RecommendationResult {
       cashkaroInr: ckInr,
       cashkaroNote: ckInr > 0 ? `+ ~${ck!.mid}% Cashkaro via click-through` : "",
     }));
-    add({ cardId: "bob_eterna", label: "Cashkaro + BOB 5× dining", effectivePct: 3.75 + (ck ? ck.mid * 0.85 : 0),
-      worstCasePct: 3.75, bestCasePct: 3.75 + (ck?.max ?? 0), cashkaroSuggested: !!ck,
+    add({ cardId: "bob_eterna", label: "Cashkaro + BOB 5× dining", effectivePct: bob5xPct(input, amt) + (ck ? ck.mid * 0.85 : 0),
+      worstCasePct: bob5xPct(input, amt), bestCasePct: 3.75 + (ck?.max ?? 0), cashkaroSuggested: !!ck,
       pros: ["BOB 5× dining + Cashkaro Zomato"], cons: ["5× cap 5K RP/cycle", "Worse than Live+ 10%"],
       rationale: "Backup if Live+ accelerated cap is full. Cashkaro + BOB ≈ 6.75–8.75%.",
       steps: ["Cashkaro → Zomato", "Pay with BOB Eterna"] });
@@ -3785,11 +3937,11 @@ export function recommend(input: RecommendInput): RecommendationResult {
     add({
       cardId: "bob_eterna",
       label: "BOB Eterna 5× online (~3.75%) — backup",
-      effectivePct: 3.75,
+      effectivePct: bob5xPct(input, amt),
       pros: ["LTF 5× online"],
-      cons: ["Worse than Live+ 10%", "Offline kirana may not code as 5× online"],
+      cons: ["Worse than Live+ 10%"],
       rationale: "Live+ 10% on groceries is primary (app or offline MCC); BOB is overflow after the shared cap.",
-      steps: [input.channel === "offline_pos" ? "Swipe BOB Eterna at the store" : "Pay with BOB Eterna"],
+      steps: ["Pay with BOB Eterna"],
     });
     return finalize(options, input, amt, isForeign, ck);
   }
@@ -3807,7 +3959,7 @@ export function recommend(input: RecommendInput): RecommendationResult {
     }
     const bob5xLeft = BOB_5X_CAP_SPEND_INR - (input.bobCycleSpend5x ?? 0);
     add({ cardId: "bob_eterna", label: "Cashkaro + BOB Eterna 5× online (3.75%)",
-      effectivePct: 3.75 + ck.mid * 0.85, worstCasePct: 3.75, bestCasePct: 3.75 + ck.max, cashkaroSuggested: true,
+      effectivePct: bob5xPct(input, amt) + ck.mid * 0.85, worstCasePct: bob5xPct(input, amt), bestCasePct: 3.75 + ck.max, cashkaroSuggested: true,
       feasible: bob5xLeft >= 100, feasibilityNote: bob5xLeft < amt ? `Only ${inr(Math.max(0,bob5xLeft))} of 5× headroom left this cycle` : undefined,
       pros: ["BOB 5× online (3.75%) + Cashkaro"], cons: ["5× cap 5,000 RP/cycle (~₹33K)"],
       rationale: "BOB 5× online + Cashkaro stacks. Cap 5K RP/cycle. Prefer Live+ 10% when the merchant is Live+-eligible.",
@@ -3822,7 +3974,7 @@ export function recommend(input: RecommendInput): RecommendationResult {
   if (cat.includes("dining") || cat.includes("restaurant")) {
     options.push(buildLivePlusOption(amt, "dining", input));
     addVisaInfiniteBenefitRoutes("dining", input, amt, add, `${merchant} ${cat}`);
-    add({ cardId: "bob_eterna", label: "BOB Eterna 5× dining (3.75%) — backup", effectivePct: 3.75,
+    add({ cardId: "bob_eterna", label: "BOB Eterna 5× dining (3.75%) — backup", effectivePct: bob5xPct(input, amt),
       pros: ["5× dining"], cons: ["Cap 5K RP/cycle", "Worse than Live+ 10%"], rationale: "Live+ 10% dining is primary for restaurant POS / dining MCC.",
       steps: ["Swipe BOB Eterna at the restaurant"] });
     return finalize(options, input, amt, isForeign, ck);
@@ -3843,7 +3995,7 @@ export function recommend(input: RecommendInput): RecommendationResult {
 
   // Amex PT annual progress — surface whenever eligible (dining POS included; no ₹1k floor).
   // Far-gap progress credit lives in annualMilestoneBonus; near-threshold gets urgency copy.
-  if (amt >= 1 && !amexExcluded(input.category || "")) {
+  if (amt >= 1 && !amexExcluded(input.category || "", "amex_plat_travel")) {
     const mb = annualMilestoneBonus("amex_plat_travel", input, amt);
     if (mb) {
       const ptSpend = input.ptccEligibleSpend ?? 0;
@@ -3879,20 +4031,20 @@ export function recommend(input: RecommendInput): RecommendationResult {
   }
 
   // Amex MRCC milestone filler
-  const mrccBonus = mrccMilestoneBonus(input, amt);
+  const mrccBonus = amexExcluded(input.category || "", "amex_mrcc") ? null : mrccMilestoneBonus(input, amt);
   if (mrccBonus) {
     add({ cardId: "amex_mrcc", label: mrccBonus.label,
-      effectivePct: 0.78 + (mrccBonus.inr / amt) * 100, baseRewardInr: amt * 0.0078, bonusRewardInr: mrccBonus.inr,
+      effectivePct: AMEX_BASE_PCT + (mrccBonus.inr / amt) * 100, baseRewardInr: amt * AMEX_BASE_PCT / 100, bonusRewardInr: mrccBonus.inr,
       pros: [mrccBonus.note], cons: ["Excludes fuel/insurance/utilities", "One big spend still counts as only 1 of 4 ≥₹1.5k txns"],
       rationale: mrccBonus.note,
       steps: [`Pay with Amex MRCC`, mrccBonus.label.includes("still need") ? "Counts toward the open monthly part" : "Fills monthly milestone"] });
   }
 
   // Amex Gold milestone filler (≥₹1K)
-  const goldBonus = goldMilestoneBonus(input, amt);
+  const goldBonus = amexExcluded(input.category || "", "amex_gold") ? null : goldMilestoneBonus(input, amt);
   if (goldBonus) {
     add({ cardId: "amex_gold", label: "Amex Gold (fills 6-txn milestone)",
-      effectivePct: 0.78 + (goldBonus.inr / amt) * 100, baseRewardInr: amt * 0.0078, bonusRewardInr: goldBonus.inr,
+      effectivePct: AMEX_BASE_PCT + (goldBonus.inr / amt) * 100, baseRewardInr: amt * AMEX_BASE_PCT / 100, bonusRewardInr: goldBonus.inr,
       pros: [goldBonus.note], cons: ["Needs ≥₹1K per txn"],
       rationale: "Gold 6-txn monthly milestone marginal value.",
       steps: [`Pay with Amex Gold`, "Counts toward 6-txn milestone"] });
@@ -3900,7 +4052,7 @@ export function recommend(input: RecommendInput): RecommendationResult {
 
   // Plain fallback if nothing else
   if (options.length === 0) {
-    add({ cardId: "amex_mrcc", label: "Amex MRCC (general 0.78%)", effectivePct: 0.78,
+    add({ cardId: "amex_mrcc", label: `Amex MRCC (general ${AMEX_BASE_PCT.toFixed(2)}%)`, effectivePct: AMEX_BASE_PCT,
       pros: ["Builds ₹1.5L fee-waiver"], cons: [], rationale: "Catch-all small generic spend.",
       steps: [`Pay with Amex MRCC`] });
   }
@@ -3945,9 +4097,9 @@ function genericCardEval(
       case "amex_gold":
       case "amex_plat_travel":
       case "amex_mrcc":
-        // Gross ~1%/0.78% — finalize nets −3.5% forex. Often net-negative vs Scapia.
+        // Gross base — finalize nets −3.5% forex. Often net-negative vs Scapia.
         return {
-          pct: cardId === "amex_plat_travel" ? 1.0 : 0.78,
+          pct: AMEX_BASE_PCT,
           label: "Amex (abroad)",
           reason: "Earns MR abroad but 3.5% forex is netted into return — usually loses to Scapia 0% unless a large milestone unlock exceeds the fee.",
         };
@@ -3991,7 +4143,9 @@ function genericCardEval(
       case "idfc_indigo":
         return { pct: 0.5 * 0.45, label: "IDFC Indigo", reason: "0.5 BluChip/₹100 ≈ 0.23% on these MCCs (travel-locked)." };
       case "bob_eterna":
-        return { pct: 0.75, label: "BOB Eterna", reason: "Base 0.75% (5× doesn't apply). Only worth it during the ₹50K welcome window, where every spend counts." };
+        return /insurance|fuel|petrol|diesel/.test(cat)
+          ? { pct: 0, label: "BOB Eterna", reason: "BOB Eterna earns no RP on fuel or insurance." }
+          : { pct: 0.75, label: "BOB Eterna", reason: "Base 0.75% (5× doesn't apply). Only worth it during the ₹50K welcome window, where every spend counts." };
       case "hsbc_live_plus":
         return { pct: 0, label: "HSBC Live+", reason: "Rent / fuel / insurance / tax are not Live+ accelerated categories (and often excluded)." };
       // scapia / yes_kiwi fall through to their exclusion handling below (→ 0).
@@ -4023,11 +4177,11 @@ function genericCardEval(
     case "amazon_pay_icici":
       return { pct: 1.0, label: "Amazon Pay ICICI", reason: "5% on Amazon.in, 2% on bills/recharges via Amazon, 2% at Amazon Pay partner merchants. Only 1% on other merchants like this one." };
     case "amex_gold":
-      return { pct: 0.78, label: "Amex Gold", reason: "~0.78% base. Its real value is the 6×₹1K monthly milestone (needs ≥₹1K txns) or 1% on utilities — no edge for this spend, and the milestone is either met or the txn is too small." };
+      return { pct: AMEX_BASE_PCT, label: "Amex Gold", reason: `${AMEX_BASE_PCT.toFixed(2)}% base (1 MR/₹50). Its real value is the 6×₹1K monthly milestone (needs ≥₹1K txns) — no edge for this spend, and the milestone is either met or the txn is too small.` };
     case "amex_plat_travel":
       return { pct: 1.0, label: "Amex PT", reason: "1% base — best reserved for large spends that push the ₹4L / ₹7L annual milestone." };
     case "amex_mrcc":
-      return { pct: 0.78, label: "Amex MRCC", reason: "~0.78% base. Best as a monthly-milestone filler (4×₹1.5K + ₹20K/cycle) when the cycle is still open." };
+      return { pct: AMEX_BASE_PCT, label: "Amex MRCC", reason: `${AMEX_BASE_PCT.toFixed(2)}% base (1 MR/₹50). Best as a monthly-milestone filler (4×₹1.5K + ₹20K/month) when the month is still open.` };
     case "bob_eterna":
       return { pct: 0.75, label: "BOB Eterna", reason: "5× (3.75%) only on online shopping / dining / travel / international. This spend is general → base 0.75% only (and the welcome window isn't driving it)." };
     case "hsbc_live_plus": {
@@ -4351,14 +4505,14 @@ function finalize(
   // Amex-excluded categories (fuel/insurance/rent/wallet/tax) which don't count.
   // Skipped on foreign — 3.5% forex usually wipes thin monthly unlocks; use annual-completing
   // Amex PT path (already added in the foreign block) when the unlock is large enough.
-  if (!isForeign && input.channel !== "upi" && input.channel !== "upi_normal" && !amexExcluded(input.category || "")) {
-    const gB = goldMilestoneBonus(input, amt);
+  if (!isForeign && input.channel !== "upi" && input.channel !== "upi_normal") {
+    const gB = amexExcluded(input.category || "", "amex_gold") ? null : goldMilestoneBonus(input, amt);
     if (gB && gB.inr > 0 && !options.some((o) => o.cardId === "amex_gold" && /milestone/i.test(o.label))) {
       options.push(mkOption(amt, {
         cardId: "amex_gold",
         label: "Amex Gold (fills 6-txn monthly milestone)",
-        effectivePct: 0.78 + (gB.inr / amt) * 100,
-        baseRewardInr: amt * 0.0078,
+        effectivePct: AMEX_BASE_PCT + (gB.inr / amt) * 100,
+        baseRewardInr: amt * AMEX_BASE_PCT / 100,
         bonusRewardInr: gB.inr,
         pros: [gB.note],
         cons: ["Needs ≥₹1K per txn"],
@@ -4366,13 +4520,13 @@ function finalize(
         steps: ["Pay with Amex Gold", "Counts toward the 6×₹1K monthly milestone"],
       }));
     }
-    const mB = mrccMilestoneBonus(input, amt);
+    const mB = amexExcluded(input.category || "", "amex_mrcc") ? null : mrccMilestoneBonus(input, amt);
     if (mB && mB.inr > 0 && !options.some((o) => o.cardId === "amex_mrcc" && /MRCC/i.test(o.label))) {
       options.push(mkOption(amt, {
         cardId: "amex_mrcc",
         label: mB.label,
-        effectivePct: 0.78 + (mB.inr / amt) * 100,
-        baseRewardInr: amt * 0.0078,
+        effectivePct: AMEX_BASE_PCT + (mB.inr / amt) * 100,
+        baseRewardInr: amt * AMEX_BASE_PCT / 100,
         bonusRewardInr: mB.inr,
         pros: [mB.note],
         cons: ["One big spend still counts as only 1 of 4 ≥₹1.5k txns"],
@@ -4397,10 +4551,12 @@ function finalize(
   // Foreign: still score completing unlocks — applyForexNetting subtracts markup.
   if (input.channel !== "upi" && input.channel !== "upi_normal") {
     for (const cardId of ["sbi_simplyclick", "idfc_indigo", "amex_plat_travel", "amex_mrcc", "bob_eterna", "hsbc_live_plus", "hdfc_regalia_gold"]) {
-      if ((cardId === "amex_plat_travel" || cardId === "amex_mrcc") && amexExcluded(input.category || "")) continue;
-      if (options.some((o) => o.cardId === cardId && o.bonusRewardInr > 0)) continue;
+      if ((cardId === "amex_plat_travel" || cardId === "amex_mrcc") && amexExcluded(input.category || "", cardId)) continue;
       const mb = annualMilestoneBonus(cardId, input, amt);
       if (!mb || mb.inr < 0.5) continue;
+      // A branch that already scored this milestone carries its note; other bonuses
+      // (portal discounts, vouchers) on the same card must not block it.
+      if (options.some((o) => o.cardId === cardId && (o.pros.includes(mb.note) || o.rationale.includes(mb.note)))) continue;
       if (rewardDeadCat && mb.kind !== "completing") continue;
       if (isForeign && mb.kind !== "completing") continue;
       if (cardId === "bob_eterna" && mb.threshold === 50000) continue;
@@ -4593,7 +4749,8 @@ function finalize(
     if (a.feasible !== b.feasible) return a.feasible ? -1 : 1;
     // Primary: rupee return (same number the Return column shows)
     const dInr = b.totalRewardInr - a.totalRewardInr;
-    const band = Math.max(25, 0.03 * Math.max(a.totalRewardInr, b.totalRewardInr, 1));
+    // Near-tie = within 0.1% of the spend; a flat ₹ floor flipped visibly different % on small carts.
+    const band = Math.max(1, amt * 0.001);
     if (Math.abs(dInr) > band) return dInr;
     // Near-ties: prefer more liquid rewards (cash > flexible MR > travel-locked)
     return score(b) - score(a);
