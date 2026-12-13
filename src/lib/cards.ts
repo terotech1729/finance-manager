@@ -330,7 +330,7 @@ export const MONTHLY_MILESTONES: readonly MonthlyMilestone[] = [
   { cardId: "amex_gold", rule: "6 transactions ≥₹1,000 in calendar month", rewardMr: 1000, rewardInr: 580, minSpend: 6000 },
   { cardId: "amex_mrcc", rule: "4 transactions ≥₹1,500 in calendar month", rewardMr: 1000, rewardInr: 580, minSpend: 6000 },
   { cardId: "amex_mrcc", rule: "₹20,000 total in calendar month (enrolled)", rewardMr: 1000, rewardInr: 580, minSpend: 20000 },
-  { cardId: "scapia", rule: "≥₹20,000 combined V+R per billing cycle (25→24) for lounge / airport privileges (next statement)", rewardMr: 0, rewardInr: 2500, minSpend: 20000 },
+  { cardId: "scapia", rule: "≥₹20,000 combined V+R per billing cycle (25→24) for lounge / airport privileges (next statement)", rewardMr: 0, rewardInr: 1000, minSpend: 20000 },
   { cardId: "bob_eterna", rule: "≥₹75,000 in the preceding calendar quarter → unlimited domestic lounge next quarter (was ₹40,000 until 1 Oct 2026)", rewardMr: 0, rewardInr: BOB_LOUNGE_QUARTER_VALUE_INR, minSpend: BOB_LOUNGE_GATE_INR },
   { cardId: "hsbc_live_plus", rule: "Shared 10% accel cap ₹1,200/mo (~₹12k dining/food/grocery/utility/shopping)", rewardMr: 0, rewardInr: 1200, minSpend: 12000 },
   { cardId: "hdfc_regalia_gold", rule: "₹1.5L in a calendar quarter → ₹1,500 voucher (Marriott / Myntra / MMT Hotels / M&S / Reliance Digital)", rewardMr: 0, rewardInr: 1500, minSpend: 150000 },

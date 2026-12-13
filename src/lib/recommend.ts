@@ -45,8 +45,8 @@ import type { Card, RecommendationResult, RouteOption } from "./types";
 
 /** Scapia combined V+R lounge unlock — ₹20k per billing cycle (statement day 24 → 25…24). */
 const SCAPIA_LOUNGE_MONTH_INR = 20000;
-/** Soft ₹ value of unlocking Scapia lounge / airport dining-spa for the cycle (2–3 visits). */
-const SCAPIA_LOUNGE_UNLOCK_VALUE_INR = 2500;
+/** Soft ₹ value of a cycle's Scapia lounge / airport privileges — discounted because BOB and Regalia lounges overlap. */
+const SCAPIA_LOUNGE_UNLOCK_VALUE_INR = 1000;
 /**
  * Amex PT milestone structure nerf / post-by deadline (user letter).
  * Hit ₹4L eligible spend before this date; Cleartrip-style stacks must not outrank that push.
@@ -2062,17 +2062,19 @@ function kiwiExcluded(cat: string, merchant: string): { excluded: boolean; reaso
  * Used so thin forex yields (e.g. BOB ~1.75% net) don't outrank Scapia while the gate is open.
  */
 function scapiaLoungeProgressBonus(
+  input: RecommendInput,
   monthlySpend: number,
   amt: number
 ): { inr: number; completes: boolean; after: number; note: string } | null {
   if (amt < 1 || monthlySpend >= SCAPIA_LOUNGE_MONTH_INR) return null;
-  const left = SCAPIA_LOUNGE_MONTH_INR - monthlySpend;
-  const applied = Math.min(amt, left);
+  const today = parseToday(input);
+  const startMonth = today.getDate() >= 25 ? today.getMonth() : today.getMonth() - 1;
+  const cycleStart = new Date(today.getFullYear(), startMonth, 25);
+  const cycleEnd = new Date(today.getFullYear(), startMonth + 1, 24, 23, 59);
   const after = monthlySpend + amt;
-  const completes = after >= SCAPIA_LOUNGE_MONTH_INR;
-  const proRata = (applied / SCAPIA_LOUNGE_MONTH_INR) * SCAPIA_LOUNGE_UNLOCK_VALUE_INR;
-  // Completing unlock gets a floor so a tiny leftover ₹ doesn't undervalue cycle access.
-  const bonusInr = completes ? Math.max(proRata, 600) : proRata;
+  const share = thresholdShare(monthlySpend, amt, SCAPIA_LOUNGE_MONTH_INR, SCAPIA_LOUNGE_UNLOCK_VALUE_INR, cycleStart, cycleEnd, today);
+  const completes = share.completes;
+  const bonusInr = share.inr;
   if (bonusInr < 1) return null;
   const note = completes
     ? `Completes Scapia ₹20k billing-cycle gate (${inr(monthlySpend)} → ${inr(SCAPIA_LOUNGE_MONTH_INR)}; privileges on next statement) — ~${inr(bonusInr)} soft value vs thin forex yields`
@@ -2994,7 +2996,7 @@ export function recommend(input: RecommendInput): RecommendationResult {
     const ckUsable = ck && ck.zone !== "na";
     // Scapia: 0% forex, 0 coins on forex MCC → base net 0. While lounge unlock is open,
     // credit soft lounge value so BOB's ~1.75% net doesn't outrank the privilege path.
-    const lounge = scapiaLoungeProgressBonus(input.scapiaMonthlySpend ?? 0, amt);
+    const lounge = scapiaLoungeProgressBonus(input, input.scapiaMonthlySpend ?? 0, amt);
     const scapiaCk = ckUsable ? amt * (ck!.mid / 100) * 0.7 : 0;
     const scapiaBonus = (lounge?.inr ?? 0);
     const scapiaTotal = scapiaCk + scapiaBonus;
