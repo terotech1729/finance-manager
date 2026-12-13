@@ -17,17 +17,6 @@ export const TRAVEL_OFFERS: readonly TravelOffer[] = [
     notes: "Earn is modeled via Recommend (5% Prime). No separate Instant Discount here.",
   },
   {
-    id: "amex_mmt_rm",
-    mode: "flight",
-    platformIds: ["mmt_flight"],
-    label: "Amex Reward Multiplier on MMT (portal earn)",
-    discountPct: 0,
-    cardId: "amex_gold",
-    confidence: "typical",
-    confirmLive: true,
-    notes: "Must start from Amex RM / ShopWise → MMT. Modeled as ~5.8% earn in Recommend.",
-  },
-  {
     id: "sbi_cleartrip_partner",
     mode: "flight",
     platformIds: ["cleartrip_flight"],

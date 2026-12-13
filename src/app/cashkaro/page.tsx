@@ -70,7 +70,7 @@ export default function CashkaroPage() {
 
       <section>
         <h2 className="text-lg font-bold mb-3 flex items-center gap-2 text-warning">
-          <span className="pill-warning">SHOPWISE EDGE</span> Cashkaro rate too low — Amex Reward Multiplier wins on EV
+          <span className="pill-warning">SHOPWISE EDGE</span> Cashkaro rate too low — Amex ShopWise e-voucher wins on EV
         </h2>
         <div className="card-shell">
           <table className="w-full text-sm">

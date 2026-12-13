@@ -15,7 +15,7 @@ import { notFound } from "next/navigation";
 
 const CARD_TIPS: Record<string, { useFor: string[]; dontUseFor: string[]; primaryRole: string }> = {
   amex_gold: {
-    primaryRole: "Monthly 6-txn milestone churn + ShopWise (Reward Multiplier 5×) — utilities prefer Live+",
+    primaryRole: "Monthly 6-txn milestone churn + ShopWise e-vouchers (5×) — utilities prefer Live+",
     useFor: ["ShopWise Swiggy vouchers for ≥₹1K milestone txns", "ShopWise when you need Gold milestone volume", "Small recurring ≥₹1K fills if Live+ cap is full"],
     dontUseFor: ["Primary utilities (use HSBC Live+ 10%)", "Fuel (no MR since 12 Jun 2025)", "Insurance / cash advance (excluded)", "International (3.5% forex; use Scapia)"],
   },
@@ -25,9 +25,9 @@ const CARD_TIPS: Record<string, { useFor: string[]; dontUseFor: string[]; primar
     dontUseFor: ["Fuel / insurance / utilities / cash / merchant-EMI (excluded)", "International (3.5% forex)", "Cleartrip when Cashkaro + BOB wins"],
   },
   amex_mrcc: {
-    primaryRole: "Monthly milestones (4×₹1.5K + ₹20K) + fee waiver via ₹1.5L annual",
-    useFor: ["Mid-sized misc/online purchases (₹1.5K+ fills 4-txn monthly)", "Filler spends to hit ₹20K monthly", "Building toward ₹1.5L annual fee waiver"],
-    dontUseFor: ["Same exclusions as PT (fuel/insurance/utilities/cash/merchant-EMI)", "Reward Multiplier (only 2× = 2.3% — worse than BOB Eterna)"],
+    primaryRole: "Monthly milestones (4×₹1.5K + ₹20K) + full fee waiver at ₹1.5L per membership year (from 28 Nov; the 50% tier at ₹90K ended 15 Nov 2026)",
+    useFor: ["Mid-sized misc/online purchases (₹1.5K+ fills 4-txn monthly)", "Filler spends to hit ₹20K monthly", "Building toward the ₹1.5L fee waiver (year 28 Nov 2026 → 27 Nov 2027)"],
+    dontUseFor: ["Same exclusions as PT (fuel/insurance/utilities/cash/merchant-EMI)", "Flights / hotels via MMT expecting a multiplier (Reward Multiplier closed 30 Sep 2026)"],
   },
   scapia: {
     primaryRole: "International (0% forex) + 2% on all eligible spends (travel-locked coins) + lounge (≥₹20K/billing cycle)",

@@ -66,11 +66,16 @@ const IDFC_INTL_EARN_CUT_DATE = "2026-10-26";
 /** BOB Eterna's 5× accelerator stops after 5,000 RP/cycle ≈ this much spend; the rest earns 1×. */
 const BOB_5X_CAP_SPEND_INR = 33000;
 
+/** From this date BOBCARD earns points only on whole ₹100s of each transaction. */
+const BOB_ROUND_DOWN_FROM = "2027-01-05";
+
 /** BOB 5× rate on this spend, blended down to 0.75% for the part beyond the cycle's 5× allowance. */
-function bob5xPct(input: { bobCycleSpend5x?: number }, amt: number): number {
+function bob5xPct(input: { bobCycleSpend5x?: number; today?: string }, amt: number): number {
   if (amt <= 0) return 3.75;
   const at5x = Math.min(amt, Math.max(0, BOB_5X_CAP_SPEND_INR - (input.bobCycleSpend5x ?? 0)));
-  return (at5x * 3.75 + (amt - at5x) * 0.75) / amt;
+  const pct = (at5x * 3.75 + (amt - at5x) * 0.75) / amt;
+  const rounds = (input.today ?? new Date().toISOString().slice(0, 10)) >= BOB_ROUND_DOWN_FROM;
+  return rounds ? (pct * Math.floor(amt / 100) * 100) / amt : pct;
 }
 
 /**
@@ -324,7 +329,8 @@ export type RecommendInput = {
 };
 
 /**
- * ShopWise / Amex Reward Multiplier:
+ * ShopWise e-vouchers (Reward Multiplier brand links closed 30 Sep 2026; ShopWise bonus
+ * continues, capped at 25,000 bonus MR a month):
  *  - 5× MR ≈ 5.8% gross @ ₹0.58/MR
  *  - Amazon Pay vouchers: +1.5%+GST convenience fee → ~4.03% net
  *  - Swiggy vouchers: no convenience fee → full ~5.8%
@@ -1341,64 +1347,6 @@ function addExhaustiveTravelRoutes(
     });
   }
 
-  // --- Portal accelerated: Amex Reward Multiplier → MakeMyTrip (hotels & flights) ---
-  // Gold 5× MR = 5 pts/₹50 ≈ 5.8% @ ₹0.58/MR (no ShopWise voucher fee on travel bookings).
-  // Must open via Amex RM / ShopWise travel — MMT app alone does NOT get the multiplier.
-  if (kind === "hotel" || kind === "flight") {
-    const goldRmPct = 5.8;
-    const goldMilestone = goldMilestoneBonus(input, amt);
-    const goldTotal = amt * (goldRmPct / 100) + (goldMilestone?.inr ?? 0);
-    add({
-      cardId: "amex_gold",
-      label: `Amex Reward Multiplier → MMT ${kind} (Gold 5× ≈ ${goldRmPct}%)`,
-      effectivePct: (goldTotal / amt) * 100,
-      baseRewardInr: amt * (goldRmPct / 100),
-      bonusRewardInr: goldMilestone?.inr ?? 0,
-      worstCasePct: goldRmPct,
-      bestCasePct: (goldTotal / amt) * 100,
-      pros: [
-        `5× Membership Rewards via Amex Reward Multiplier portal ≈ ${goldRmPct}% @ Taj/24K value`,
-        "No ShopWise voucher convenience fee (this is a travel booking, not an e-voucher)",
-        goldMilestone?.note ?? "Also counts as a ≥₹1k Gold txn if amount qualifies",
-      ].filter(Boolean),
-      cons: [
-        "Must start from Amex Reward Multiplier / ShopWise → MakeMyTrip (not MMT app alone)",
-        "Fare on MMT via RM can be higher than Agoda — compare all-in",
-        kind === "hotel"
-          ? "Usually behind Cashkaro Agoda 7% + BOB 5× (~10.75%) when Agoda price matches"
-          : "Usually behind Amazon 5% / airline direct when fares match (Cashkaro Agoda 7% is hotels only)",
-      ],
-      rationale:
-        kind === "hotel"
-          ? `Amex Gold portal accel on MMT ${kind}: ~${goldRmPct}% MR. Beats Amazon ${apPct}% when fares are equal; still check Agoda+Cashkaro+BOB first.`
-          : `Amex Gold portal accel on MMT ${kind}: ~${goldRmPct}% MR. Beats Amazon ${apPct}% when fares are equal; Cashkaro Agoda 7% does not apply to flights.`,
-      steps: [
-        "Open Amex app / americanexpress.com → Reward Multiplier (or ShopWise travel)",
-        `Select MakeMyTrip → book ${kind}`,
-        "Pay with Amex Gold in the same session",
-        "Do NOT book in the standalone MMT app — multiplier won't apply",
-      ],
-    });
-    // MRCC gets a weaker multiplier (~2× ≈ 2.3%) — still list for milestone fills
-    const mrccRmPct = 2.3;
-    const mrccB = mrccMilestoneBonus(input, amt);
-    add({
-      cardId: "amex_mrcc",
-      label: `Amex Reward Multiplier → MMT ${kind} (MRCC ~2× ≈ ${mrccRmPct}%)`,
-      effectivePct: ((amt * (mrccRmPct / 100) + (mrccB?.inr ?? 0)) / amt) * 100,
-      baseRewardInr: amt * (mrccRmPct / 100),
-      bonusRewardInr: mrccB?.inr ?? 0,
-      pros: [mrccB?.note ?? "MRCC portal earn on MMT", "Useful if you need ≥₹1.5k MRCC txn"],
-      cons: [`Only ~${mrccRmPct}% — usually behind Gold RM, Amazon, and Agoda+BOB`],
-      rationale: "MRCC Reward Multiplier on MMT is a milestone tool more than a yield play.",
-      steps: [
-        "Amex Reward Multiplier → MakeMyTrip",
-        `Book ${kind}`,
-        "Pay with Amex MRCC",
-      ],
-    });
-  }
-
   // --- Hotels: Agoda 7% Cashkaro + BOB 5× (MCC auto-accel — not a separate portal earn) ---
   if (kind === "hotel") {
     const agoda = ckInrForStore("Agoda", "Hotels", amt, ckOverride);
@@ -1417,7 +1365,7 @@ function addExhaustiveTravelRoutes(
           agoda.note,
           `BOB 5× travel is automatic on travel MCC (15 RP/₹100 = 3.75%) — no special portal to open`,
           "Redeem RP later at portal.bobcard.co.in @ ₹0.25/RP statement credit",
-          "Often beats Amazon 5% and Amex RM when Agoda fare is similar",
+          "Often beats Amazon 5% when Agoda fare is similar",
         ],
         cons: [
           !bob5xOk ? "BOB 5× cycle headroom low — base 0.75% only on card side" : "5× bonus capped at 5,000 RP/cycle (~₹33k accelerated spend)",
@@ -2095,6 +2043,7 @@ function kiwiExcluded(cat: string, merchant: string): { excluded: boolean; reaso
   if (/wallet|gift\s*card/.test(c)) return { excluded: true, reason: "wallet / gift-card MCCs (6540/5947)" };
   if (/vehicle service|repair|garage|workshop|auto rental|denting|painting/.test(c)) return { excluded: true, reason: "auto-service / repair MCCs (7531/7538)" };
   if (/jewel/.test(c)) return { excluded: true, reason: "jewellery MCC (5944)" };
+  if (/railway|irctc|\btoll\b|fastag|ferry/.test(c)) return { excluded: true, reason: "railway / toll / ferry MCCs (since 15 Jun 2026)" };
   if (/education|tuition|school|college|university/.test(c)) return { excluded: true, reason: "educational-services MCCs (8211–8299)" };
   return { excluded: false };
 }

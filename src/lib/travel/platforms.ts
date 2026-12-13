@@ -57,11 +57,11 @@ export const TRAVEL_PLATFORMS: readonly TravelPlatform[] = [
     recommendMerchant: "MakeMyTrip flights",
     recommendCategory: "makemytrip flights",
     cashkaroMerchant: "MakeMyTrip",
-    openSteps: ["Cashkaro → MakeMyTrip Flights (if using CK stack)", "Or Amex Reward Multiplier → MMT for Gold 5×", "Compare fare vs Amazon / Cleartrip"],
+    openSteps: ["Cashkaro → MakeMyTrip Flights (if using CK stack)", "Compare fare vs Amazon / Cleartrip"],
     url: "https://www.makemytrip.com/flights",
     buildSearchUrl: (p) =>
       `https://www.makemytrip.com/flight/search?itinerary=${encodeURIComponent(codeOrCity(p.origin))}-${encodeURIComponent(codeOrCity(p.destination))}-${dmy(p.date).replace(/\//g, "")}&tripType=O&paxType=A-${p.adults}_C-${p.children}_I-0&cabinClass=${p.cabin === "business" ? "B" : p.cabin === "premium" ? "W" : "E"}`,
-    notes: "Amex RM portal ≈ 5.8% on Gold when started from Amex.",
+    notes: "Amex Reward Multiplier (portal 5× on MMT) closed 30 Sep 2026.",
     primary: true,
     fareBiasInr: 50,
   },

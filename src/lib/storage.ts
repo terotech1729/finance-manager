@@ -67,6 +67,10 @@ export type AppState = {
   // SBI SimplyCLICK period anchors (not calendar year)
   sbiFeeAnniversaryDate: string; // last / next fee post date (YYYY-MM-DD); waiver year runs from day after
   sbiOnlineYearStart: string; // start of current ONLINE voucher year (from statement reset)
+  /** Amex MRCC renewal-fee post date; the ₹1.5L waiver year runs from here to the next fee. */
+  mrccFeeDate: string;
+  /** Amex Gold renewal-fee post date (no waiver on Gold — kept for the fee calendar). */
+  goldFeeDate: string;
   // Amazon Pay balance (idle gift-card money)
   amazonPayBalance: number;
   // Amazon Pay ICICI one-time welcome coupons already used (offer ids)
@@ -91,6 +95,8 @@ export type AppState = {
   sbiOnlineYearKey?: string;
   // SBI fee-waiver year key (from sbiFeeAnniversaryDate MD).
   sbiFeeYearKey?: string;
+  // Amex MRCC fee-waiver year key (from mrccFeeDate MD). Absent on pre-Nov-2026 state.
+  mrccFeeYearKey?: string;
   // Reward balances
   amexMrPooled: number;
   indigoBluChips: number;
@@ -132,9 +138,9 @@ export type AppState = {
 };
 
 export const DEFAULT_STATE: AppState = {
-  // Amex app PT: 1,82,961. MRCC from activity.csv (fee 28 Nov 2025 → now), ex payments/fee/GST.
+  // Amex app PT: 1,82,961. MRCC: new waiver year from the 28 Nov 2026 fee (paid).
   ptccEligibleSpend: 182961,
-  mrccCycleSpend: 70895,
+  mrccCycleSpend: 0,
   bobYtdSpend: 0,
   bobCycleSpend5x: 0,
   // Jul–Sep 2026 to date: ₹2,892 short of the ₹75k gate for Oct–Dec lounge access.
@@ -176,6 +182,9 @@ export const DEFAULT_STATE: AppState = {
   hsbcWelcomeClaimed: false,
   sbiFeeAnniversaryDate: "2025-10-21",
   sbiOnlineYearStart: "2026-05-22",
+  // Both Amex renewal fees posted on the 28 Nov 2026 statement and were paid.
+  mrccFeeDate: "2026-11-28",
+  goldFeeDate: "2026-11-28",
   amazonPayBalance: 3338,
   amazonWelcomeClaimed: [],
   giftCardRateOverrides: {},
@@ -399,7 +408,7 @@ export function loadState(): AppState {
   }
 
   // MONTHLY (calendar month) — only reset calendar-month fields.
-  // Do NOT reset mrccCycleSpend here: that tracks fee-waiver annual progress (₹90k/₹1.5L).
+  // Do NOT reset mrccCycleSpend here: that tracks fee-waiver annual progress (₹1.5L).
   // Do NOT reset scapiaMonthlySpend here — Scapia lounge uses statement cycle (25→24).
   if (!st.monthKey) { st.monthKey = mk; changed = true; }
   else if (st.monthKey !== mk) {
@@ -515,6 +524,24 @@ export function loadState(): AppState {
     }
     changed = true;
   }
+  // Amex MRCC fee-waiver year. State saved before this key existed still holds the
+  // 2025-26 year's spend (the fee for it posted 28 Nov 2026), so start the new year
+  // from logged MRCC spend on or after the fee date instead of carrying it over.
+  {
+    const feeDate = st.mrccFeeDate || DEFAULT_STATE.mrccFeeDate;
+    const fk = anniversaryYearKey(feeDate);
+    if (!st.mrccFeeYearKey) {
+      st.mrccFeeYearKey = fk;
+      st.mrccCycleSpend = loadTransactions()
+        .filter((t) => t.cardId === "amex_mrcc" && (t.date || "").slice(0, 10) >= feeDate)
+        .reduce((a, t) => a + (t.amount || 0), 0);
+      changed = true;
+    } else if (st.mrccFeeYearKey !== fk) {
+      st.mrccFeeYearKey = fk;
+      st.mrccCycleSpend = 0;
+      changed = true;
+    }
+  }
   // Kiwi Neon membership year (1 Apr)
   if (!st.kiwiYearKey) { st.kiwiYearKey = kk; changed = true; }
   else if (st.kiwiYearKey !== kk) {
@@ -593,6 +620,8 @@ export function deriveCountersFromLog(st: AppState = loadState(), txns: Transact
   const bqk = calQuarterKey();
   const regaliaIssue = st.regaliaIssueDate || REGALIA_ISSUE_DATE;
   const rgk = anniversaryYearKey(regaliaIssue);
+  const mrccFeeDate = st.mrccFeeDate || DEFAULT_STATE.mrccFeeDate;
+  const mfk = anniversaryYearKey(mrccFeeDate);
   const next: AppState = {
     ...st,
     ptccEligibleSpend: 0,
@@ -637,8 +666,8 @@ export function deriveCountersFromLog(st: AppState = loadState(), txns: Transact
     switch (t.cardId) {
       case "amex_plat_travel": if (inPt) next.ptccEligibleSpend += amt; break;
       case "amex_mrcc":
-        // Fee-waiver progress = membership / renewal year (manual till-date preferred; log uses calendar as approx).
-        if (inYear) next.mrccCycleSpend += amt;
+        // Fee-waiver progress = membership year from the renewal-fee date.
+        if (anniversaryYearKey(mrccFeeDate, d) === mfk) next.mrccCycleSpend += amt;
         if (inMonth) {
           next.mrccThisCycleAmount += amt;
           if (amt >= 1500) next.mrccThisCycleTxnsAt1500 = Math.min(4, next.mrccThisCycleTxnsAt1500 + 1);

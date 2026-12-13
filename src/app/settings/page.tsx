@@ -11,7 +11,7 @@ import { isSupabaseConfigured, getSupabase } from "@/lib/supabase";
 import { onSyncStatus, pullFromCloud, pushToCloud, signOutAndClear, type SyncStatus } from "@/lib/cloudSync";
 
 const FIELDS: { key: keyof AppState; label: string; group: string; numeric?: boolean }[] = [
-  { key: "mrccCycleSpend", label: "Amex MRCC — fee-waiver cycle spend (₹)", group: "Annual milestone progress", numeric: true },
+  { key: "mrccCycleSpend", label: "Amex MRCC — spend since last renewal fee, toward ₹1.5L waiver (₹)", group: "Annual milestone progress", numeric: true },
   { key: "sbiYtdSpend", label: "SBI SimplyCLICK — ONLINE voucher spend (₹, toward ₹1L/₹2L)", group: "Annual milestone progress", numeric: true },
   { key: "sbiFeeWaiverSpend", label: "SBI SimplyCLICK — fee-waiver eligible spend (₹, since day after fee)", group: "Annual milestone progress", numeric: true },
   { key: "idfcYtdSpend", label: "IDFC Indigo — YTD spend (₹)", group: "Annual milestone progress", numeric: true },
@@ -38,8 +38,10 @@ const FIELDS: { key: keyof AppState; label: string; group: string; numeric?: boo
   { key: "amazonPayIciciIssueDate", label: "Amazon Pay ICICI issue date (YYYY-MM-DD)", group: "Amazon Pay & welcome windows", numeric: false },
   { key: "hsbcLivePlusIssueDate", label: "HSBC Live+ issue date (YYYY-MM-DD, drives ₹25k/30d welcome)", group: "Amazon Pay & welcome windows", numeric: false },
   { key: "sbiFeeAnniversaryDate", label: "SBI SimplyCLICK — annual fee date (YYYY-MM-DD)", group: "Milestone period dates", numeric: false },
+  { key: "mrccFeeDate", label: "Amex MRCC — last renewal fee date (YYYY-MM-DD)", group: "Milestone period dates", numeric: false },
+  { key: "goldFeeDate", label: "Amex Gold — last renewal fee date (YYYY-MM-DD)", group: "Milestone period dates", numeric: false },
   { key: "sbiOnlineYearStart", label: "SBI SimplyCLICK — online voucher year start (YYYY-MM-DD)", group: "Milestone period dates", numeric: false },
-  { key: "amexMrPooled", label: "Amex MR — pooled balance", group: "Reward balances", numeric: true },
+  { key: "amexMrPooled", label: "Amex MR — Gold + MRCC combined (separate balances since 15 Nov 2026)", group: "Reward balances", numeric: true },
   { key: "indigoBluChips", label: "IndiGo BluChips balance", group: "Reward balances", numeric: true },
   { key: "scapiaCoins", label: "Scapia coins balance", group: "Reward balances", numeric: true },
   { key: "sbiRp", label: "SBI Reward Points balance", group: "Reward balances", numeric: true },

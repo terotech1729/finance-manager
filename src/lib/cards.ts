@@ -67,6 +67,7 @@ export const CARDS: readonly Card[] = [
     baseRatePct: 0.78,
     bestRatePct: 5.8,
     statementDay: 28,
+    notes: "Renewal fee ₹4,500+GST (₹5,310) posted on the 28 Nov 2026 statement and paid; no spend-based waiver on Gold, next fee ~28 Nov 2027. 1 MR/₹50 incl. utilities (none on fuel since 12 Jun 2025, insurance, cash). Monthly: 1,000 MR for 6 txns ≥₹1,000 — from 15 Nov 2026 counted by posting date. MR balance is per card from 15 Nov 2026, so Gold Collection redemptions (e.g. 24,000 MR Taj) need the points on Gold itself. Reward Multiplier closed 30 Sep 2026; ShopWise e-voucher bonus continues (capped 25,000 bonus MR/month).",
   },
   {
     id: "amex_plat_travel",
@@ -112,8 +113,10 @@ export const CARDS: readonly Card[] = [
     pointValue: 0.58,
     baseRatePct: 0.78,
     bestRatePct: 4.7,
-    cycleEnd: "2026-11-27", // membership fee posted 28 Nov 2025 → waiver year through next fee
+    // Renewal fee posted 28 Nov 2026 and paid; the ₹1.5L waiver year runs to the next fee.
+    cycleEnd: "2027-11-27",
     statementDay: 28,
+    notes: "Renewal fee ₹4,500+GST (₹5,310) posted on the 28 Nov 2026 statement and paid — the 2025-26 waiver was missed. New waiver year 28 Nov 2026 → 27 Nov 2027: 100% waived at ₹1.5L; the 50% tier at ₹90K ended 15 Nov 2026. 1 MR/₹50 (1.16% at ₹0.58); none on fuel, insurance, utilities, cash. Monthly: 1,000 MR for 4 txns ≥₹1.5K and 1,000 MR for ₹20K (enrolled) — from 15 Nov 2026 counted by posting date, credited at month-end. MR balances are per card from 15 Nov 2026 (no pooling with Gold). Reward Multiplier closed 30 Sep 2026; ShopWise e-voucher bonus continues. Points pause if a statement is generated while a payment is overdue.",
   },
   {
     id: "scapia",
@@ -150,7 +153,7 @@ export const CARDS: readonly Card[] = [
     baseRatePct: 1.35,
     bestRatePct: 9.9,
     statementDay: 22,
-    notes: "Dual: Mastercard + RuPay (UPI). ZERO forex markup on all international spends from 9 Sep 2026 (was 1.49%) — now a genuine travel card, not just a low-fee backup. BluChips/₹100: up to 22 on IndiGo flights via IndiGo site/app (6 card + up to 16 IndiGo tier); 3 on other spends; 0.5 on UPI; 0.5 on insurance/utilities/fuel/rent/wallet. None on cash/EMI. International earn is being cut to 1 BluChip/₹100 from 26 Oct 2026 (3/₹100 until then) — the trade-off for the removed markup. BluChip value dynamic ₹0.40–0.60 (≈₹0.45), redeemable only on IndiGo one-way flights (base fare+fuel), min 500, 24-mo validity. Milestone bonus BluChip vouchers on spends.",
+    notes: "Dual: Mastercard + RuPay (UPI). ZERO forex markup on all international spends from 9 Sep 2026 (was 1.49%) — now a genuine travel card, not just a low-fee backup. BluChips/₹100: up to 22 on IndiGo flights via IndiGo site/app (6 card + up to 16 IndiGo tier); 3 on other spends; 0.5 on UPI; 0.5 on insurance/utilities/fuel/rent/wallet, and since 22 Jul 2026 on FASTag, railways, government and education. None on cash/EMI. International earn 1 BluChip/₹100 since 26 Oct 2026 (was 3) — the trade-off for the removed markup. BluChips earn only on spend up to the credit limit per cycle (18 Jun 2026) and are forfeited for a cycle if the minimum due is missed (Jul 2026). BluChip value dynamic ₹0.40–0.60 (≈₹0.45), redeemable only on IndiGo one-way flights (base fare+fuel), min 500, 24-mo validity. Milestone bonus BluChip vouchers on spends.",
   },
   {
     id: "bob_eterna",
@@ -168,7 +171,7 @@ export const CARDS: readonly Card[] = [
     baseRatePct: 0.75,
     bestRatePct: 3.75,
     statementDay: 13,
-    notes: "LTF — you pay ₹0 joining & ₹0 annual. 5X (15 RP/₹100 = 3.75%) on dining, travel, online shopping & international; base 3 RP/₹100 (0.75%); 5X cap 5,000 RP/cycle (~₹33K). Welcome: 10,000 RP @ ₹50K/60d + FITPASS Pro (activate ≈60d; 6–12 mo by cohort). Lounge: ₹75K prior-qtr spend (raised mid-2026 from ₹40K). Annual: 20,000 RP @ ₹5L/yr. RP never expire. Telecom (4814) earns base RP from 1 Apr 2026, utility (4900) from 1 Jul 2025. No RP on fuel. District BOGO ₹250/mo.",
+    notes: "LTF — you pay ₹0 joining & ₹0 annual. 5X (15 RP/₹100 = 3.75%) on dining, travel, online shopping & international; base 3 RP/₹100 (0.75%); 5X cap 5,000 RP/cycle (~₹33K). Welcome: 10,000 RP @ ₹50K/60d + FITPASS Pro (activate ≈60d; 6–12 mo by cohort). Lounge: ₹75K prior-qtr spend (raised mid-2026 from ₹40K). Annual: 20,000 RP @ ₹5L per anniversary year, raised to ₹8L from 5 Jan 2027. From 5 Jan 2027: points only on whole ₹100s of each txn, ₹99+GST per cashback redemption (min 2,000 RP), no points on EMI conversions, 2%+GST fee on rupee payments abroad / to foreign-registered merchants. Lounge list cut to 32 domestic lounges from 2 Nov 2026. RP never expire. Telecom (4814) earns base RP from 1 Apr 2026, utility (4900) from 1 Jul 2025. No RP on fuel. District BOGO ₹250/mo.",
   },
   {
     id: "yes_kiwi",
@@ -185,7 +188,7 @@ export const CARDS: readonly Card[] = [
     pointValue: 1.0,
     baseRatePct: 0.25,
     bestRatePct: 5.0,
-    notes: "Neon cycle Apr 1 → Mar 31",
+    notes: "Neon cycle Apr 1 → Mar 31. Scan & pay 2%, online UPI 0.5%; Neon tops up to 3% / 4% / 5% of eligible spend at ₹50K / ₹1L / ₹1.5L (unchanged in 2026). Monthly Kiwis capped at 1% of the credit limit. Since 15 Jun 2026: no rewards on insurance, education, railways, tolls or jewellery; forex 3.5%.",
     statementDay: 16,
   },
   {
@@ -206,7 +209,7 @@ export const CARDS: readonly Card[] = [
     bestRatePct: 2.5,
     statementDay: 21,
     cycleEnd: "2026-10-21",
-    notes: "Fee anniversary ~21 Oct (waiver year = day after fee → next fee). ONLINE voucher milestones (₹1L/₹2L Cleartrip/Yatra) track a separate year — statement reset ~22 May 2026. Tax/rent usually excluded from fee waiver; vouchers need online spend.",
+    notes: "Fee anniversary ~21 Oct (waiver year = day after fee → next fee). ONLINE voucher milestones (₹1L/₹2L Cleartrip/Yatra) track a separate year — statement reset ~22 May 2026. Tax/rent usually excluded from fee waiver; vouchers need online spend. Since 1 Apr 2026 statement-credit redemption only in multiples of 4,000 RP (max 60,000/month). From 1 Dec 2026: 1% fee on any single transport payment over ₹30,000 and on fuel beyond ₹50,000 a cycle.",
   },
   {
     id: "amazon_pay_icici",
@@ -300,7 +303,10 @@ export const ANNUAL_MILESTONES: readonly AnnualMilestone[] = [
   { cardId: "idfc_indigo", threshold: 1000000, reward: "5,000 BluChips voucher", rewardValueInr: 2250, hit: false },
   { cardId: "idfc_indigo", threshold: 1200000, reward: "5,000 BluChips voucher", rewardValueInr: 2250, hit: false },
   { cardId: "bob_eterna", threshold: 50000, reward: "10,000 RP (welcome, 60-day)", rewardValueInr: 2500, hit: false },
-  { cardId: "bob_eterna", threshold: 500000, reward: "20,000 RP (annual)", rewardValueInr: 5000, hit: false },
+  // BOBCARD raises the anniversary bonus to ₹8L from 5 Jan 2027 and adds a ₹99+GST fee per
+  // cashback redemption, so the 20,000 RP nets ~₹4,883 from then.
+  { cardId: "bob_eterna", threshold: 500000, reward: "20,000 RP (annual)", rewardValueInr: 5000, hit: false, endsOn: "2027-01-05", notes: "Replaced by the ₹8L threshold from 5 Jan 2027." },
+  { cardId: "bob_eterna", threshold: 800000, reward: "20,000 RP (annual, from 5 Jan 2027)", rewardValueInr: 4883, hit: false },
   { cardId: "hsbc_live_plus", threshold: 25000, reward: "₹1,000 welcome cashback (₹25k/30d + app login)", rewardValueInr: 1000, hit: false },
   { cardId: "hsbc_live_plus", threshold: 200000, reward: "Annual fee waived (₹999+GST)", rewardValueInr: 1179, hit: false },
   { cardId: "hdfc_regalia_gold", threshold: 400000, reward: "Annual fee waived (₹2,500+GST)", rewardValueInr: 2950, hit: false },
