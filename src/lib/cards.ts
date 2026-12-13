@@ -281,6 +281,9 @@ export const REGALIA_WELCOME_SPEND_INR = 100000;
 export const REGALIA_WELCOME_DAYS = 90;
 /** Swiggy One + MMT Black Gold — valued conservatively since both overlap perks you already have. */
 export const REGALIA_WELCOME_VALUE_INR = 1000;
+/** One-off offer: ₹250 for the first Regalia Gold transaction made by this date. */
+export const REGALIA_FIRST_TXN_BONUS_INR = 250;
+export const REGALIA_FIRST_TXN_DEADLINE = "2027-01-15";
 
 export const ANNUAL_MILESTONES: readonly AnnualMilestone[] = [
   // Amex PT milestones removed with the card (₹4L collected; ₹7L Taj not being chased).

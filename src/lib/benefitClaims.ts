@@ -340,6 +340,16 @@ const ALL_BENEFIT_CLAIMS: readonly BenefitClaim[] = [
 
   // ── HDFC Regalia Gold ───────────────────────────────────────
   {
+    id: "regalia_first_txn_250",
+    cardId: "hdfc_regalia_gold",
+    cardLabel: "Regalia Gold",
+    title: "First transaction by 15 Jan 2027 → ₹250",
+    detail: "Offer received 13 Dec 2026: make the first Regalia Gold transaction by 15 Jan 2027 and get ₹250. Any amount — a small spend earns it the same as a big one.",
+    how: "Make any retail transaction on Regalia Gold before 15 Jan, then mark this once the ₹250 credits.",
+    valueHint: "₹250",
+    urgency: "urgent",
+  },
+  {
     id: "regalia_welcome_1l",
     cardId: "hdfc_regalia_gold",
     cardLabel: "Regalia Gold",

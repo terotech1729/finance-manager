@@ -19,6 +19,8 @@ import {
   REGALIA_WELCOME_SPEND_INR,
   REGALIA_WELCOME_DAYS,
   REGALIA_WELCOME_VALUE_INR,
+  REGALIA_FIRST_TXN_BONUS_INR,
+  REGALIA_FIRST_TXN_DEADLINE,
 } from "./cards";
 import {
   REGALIA_BASE_RP_PER_200,
@@ -2577,6 +2579,14 @@ function regaliaUnlocks(input: RecommendInput, amt: number): { inr: number; note
   }
 
   const ytd = input.regaliaYtdSpend ?? 0;
+  if (
+    ytd === 0 &&
+    today <= new Date(`${REGALIA_FIRST_TXN_DEADLINE}T23:59:00`) &&
+    !claimed(input, "regalia_first_txn_250")
+  ) {
+    total += REGALIA_FIRST_TXN_BONUS_INR;
+    notes.push(`First Regalia Gold transaction by 15 Jan → ${inr(REGALIA_FIRST_TXN_BONUS_INR)} (any amount — a small spend earns it too)`);
+  }
   const welcomeEnd = new Date(issue.getTime() + REGALIA_WELCOME_DAYS * 86400_000);
   if (today >= issue && today <= welcomeEnd && ytd < REGALIA_WELCOME_SPEND_INR) {
     const welcome = thresholdShare(ytd, amt, REGALIA_WELCOME_SPEND_INR, REGALIA_WELCOME_VALUE_INR, issue, welcomeEnd, today);
