@@ -4,6 +4,7 @@ import type { Trip } from "./travel/itinerary/trips";
 import { thisMonthKey, newId, statementCycleRange, todayLocal } from "./utils";
 import { calQuarterKey, getCardById, REGALIA_ISSUE_DATE } from "./cards";
 import { applyRegaliaMonthly, sbiFeeWaiverEligible } from "./spendTracking";
+import { amexMonthTxns } from "./amexMonthly";
 
 /** Scapia Federal lounge / airport privileges — ₹20k per billing cycle (statement day 24 → 25…24). */
 export const SCAPIA_LOUNGE_CYCLE_INR = 20000;
@@ -416,17 +417,10 @@ export function loadState(): AppState {
   // Amex monthly milestones: this month's log is the source of truth (ShopWise logs one
   // txn per voucher), so stale seeded or hand-set counters can't linger.
   {
-    let goldN = 0, mrccN = 0, mrccAmt = 0;
-    for (const t of loadTransactions()) {
-      if ((t.date || "").slice(0, 7) !== mk || !t.amount) continue;
-      if (t.cardId === "amex_gold" && t.amount >= 1000) goldN++;
-      if (t.cardId === "amex_mrcc") {
-        mrccAmt += t.amount;
-        if (t.amount >= 1500) mrccN++;
-      }
-    }
-    goldN = Math.min(6, goldN);
-    mrccN = Math.min(4, mrccN);
+    const { gold, mrcc } = amexMonthTxns(loadTransactions(), todayLocal());
+    const goldN = Math.min(6, gold.filter((t) => t.amount >= 1000).length);
+    const mrccN = Math.min(4, mrcc.filter((t) => t.amount >= 1500).length);
+    const mrccAmt = mrcc.reduce((a, t) => a + t.amount, 0);
     if (st.goldThisMonthTxnsAt1k !== goldN || st.mrccThisCycleTxnsAt1500 !== mrccN || st.mrccThisCycleAmount !== mrccAmt) {
       st.goldThisMonthTxnsAt1k = goldN;
       st.mrccThisCycleTxnsAt1500 = mrccN;

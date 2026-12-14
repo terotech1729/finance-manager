@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { AppState } from "@/lib/storage";
+import { loadTransactions, type AppState } from "@/lib/storage";
 import { buildAmexMonthlyPlan } from "@/lib/amexMonthly";
 import { HudPanel } from "@/components/Hud";
 import { ProgressBar } from "@/components/ProgressBar";
@@ -11,7 +11,7 @@ function inr(n: number): string {
 }
 
 export function AmexChecklist({ state, today }: { state: AppState; today: string }) {
-  const plan = buildAmexMonthlyPlan(state, today);
+  const plan = buildAmexMonthlyPlan(state, today, loadTransactions());
   if (plan.goals.length === 0) return null;
   const allMet = plan.goals.every((g) => g.met || !g.active);
   const safeLabel = new Date(`${plan.safeBy}T12:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
@@ -47,6 +47,14 @@ export function AmexChecklist({ state, today }: { state: AppState; today: string
                 <ProgressBar value={g.done} total={g.target} tone={tone} />
               </div>
               <div className={`mt-1 text-[12px] ${g.met ? "text-success" : "text-fg-muted"}`}>{g.next}</div>
+              {g.counted && g.counted.length > 0 && (
+                <div className="mt-1 text-[11px] text-fg-subtle">
+                  Counted:{" "}
+                  {g.counted
+                    .map((t) => `${new Date(t.date).toLocaleDateString("en-IN", { day: "numeric", month: "short" })} ${t.merchant} ${inr(t.amount)}`)
+                    .join(" · ")}
+                </div>
+              )}
               {g.ideas.length > 0 && (
                 <ul className="mt-1 list-disc space-y-0.5 pl-5 text-[11px] text-fg-subtle">
                   {g.ideas.map((i) => (

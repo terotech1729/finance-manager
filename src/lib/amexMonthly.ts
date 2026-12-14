@@ -1,5 +1,24 @@
 import type { AppState } from "./storage";
+import type { Transaction } from "./types";
 import { getCardById } from "./cards";
+
+/**
+ * Logged Amex charges that count toward this month's milestones. Statement reconciliation
+ * lumps, fees and refunds aren't individual purchases, and future-dated entries haven't happened.
+ */
+export function amexMonthTxns(txns: Transaction[], today: string): { gold: Transaction[]; mrcc: Transaction[] } {
+  const mk = today.slice(0, 7);
+  const gold: Transaction[] = [];
+  const mrcc: Transaction[] = [];
+  for (const t of txns) {
+    const day = (t.date || "").slice(0, 10);
+    if (day.slice(0, 7) !== mk || day > today || !(t.amount > 0)) continue;
+    if (/reconcil|annual fee|joining fee|late fee|refund|reversal/i.test(`${t.merchant} ${t.category} ${t.notes ?? ""}`)) continue;
+    if (t.cardId === "amex_gold") gold.push(t);
+    else if (t.cardId === "amex_mrcc") mrcc.push(t);
+  }
+  return { gold, mrcc };
+}
 
 /** Each Amex monthly bonus is 1,000 MR. */
 const BONUS_MR = 1000;
@@ -19,6 +38,8 @@ export type AmexGoal = {
   valueInr: number;
   next: string;
   ideas: string[];
+  /** Logged transactions behind `done`, when the plan was built from the log. */
+  counted?: Transaction[];
 };
 
 export type AmexMonthlyPlan = {
@@ -33,7 +54,10 @@ function inr(n: number): string {
   return `₹${Math.round(n).toLocaleString("en-IN")}`;
 }
 
-export function buildAmexMonthlyPlan(st: AppState, today: string): AmexMonthlyPlan {
+export function buildAmexMonthlyPlan(st: AppState, today: string, txns?: Transaction[]): AmexMonthlyPlan {
+  const log = txns ? amexMonthTxns(txns, today) : null;
+  const goldTx = log?.gold.filter((t) => t.amount >= 1000);
+  const mrccTx = log?.mrcc.filter((t) => t.amount >= 1500);
   const [y, m, d] = today.split("-").map(Number);
   const lastDay = new Date(y, m, 0).getDate();
   const safeDay = lastDay - POSTING_BUFFER_DAYS;
@@ -45,7 +69,7 @@ export function buildAmexMonthlyPlan(st: AppState, today: string): AmexMonthlyPl
   const goals: AmexGoal[] = [];
 
   if (getCardById("amex_gold")?.status === "active") {
-    const done = Math.min(6, st.goldThisMonthTxnsAt1k ?? 0);
+    const done = Math.min(6, goldTx ? goldTx.length : st.goldThisMonthTxnsAt1k ?? 0);
     const left = 6 - done;
     const swiggyMoney = st.swiggyMoneyBalance ?? 0;
     goals.push({
@@ -58,6 +82,7 @@ export function buildAmexMonthlyPlan(st: AppState, today: string): AmexMonthlyPl
       met: left === 0,
       active: true,
       valueInr: bonusInr,
+      counted: goldTx,
       next: left === 0 ? "Done for this month" : `${left} more charge${left === 1 ? "" : "s"} of at least ₹1,000`,
       ideas:
         left === 0
@@ -73,9 +98,9 @@ export function buildAmexMonthlyPlan(st: AppState, today: string): AmexMonthlyPl
   }
 
   if (getCardById("amex_mrcc")?.status === "active") {
-    const txDone = Math.min(4, st.mrccThisCycleTxnsAt1500 ?? 0);
+    const txDone = Math.min(4, mrccTx ? mrccTx.length : st.mrccThisCycleTxnsAt1500 ?? 0);
     const txLeft = 4 - txDone;
-    const amt = st.mrccThisCycleAmount ?? 0;
+    const amt = log ? log.mrcc.reduce((a, t) => a + t.amount, 0) : st.mrccThisCycleAmount ?? 0;
     const amtLeft = Math.max(0, 20000 - amt);
     const enrolled = st.benefitClaims?.amex_mrcc_20k_enroll !== false;
 
@@ -89,6 +114,7 @@ export function buildAmexMonthlyPlan(st: AppState, today: string): AmexMonthlyPl
       met: txLeft === 0,
       active: true,
       valueInr: bonusInr,
+      counted: mrccTx,
       next: txLeft === 0 ? "Done for this month" : `${txLeft} more charge${txLeft === 1 ? "" : "s"} of at least ₹1,500`,
       ideas:
         txLeft === 0
@@ -111,6 +137,7 @@ export function buildAmexMonthlyPlan(st: AppState, today: string): AmexMonthlyPl
       met: amtLeft === 0,
       active: enrolled,
       valueInr: bonusInr,
+      counted: log?.mrcc,
       next: !enrolled
         ? "Marked not enrolled on Benefit claims — re-enrol in the Amex app to earn this"
         : amtLeft === 0
