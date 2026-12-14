@@ -58,12 +58,12 @@ export function AmexChecklist({ state, today }: { state: AppState; today: string
           );
         })}
         <p className="border-t border-border pt-2 text-[11px] text-fg-subtle">
-          Amex counts these by posting date, so charges made after {safeLabel} may land in next month. Counts update as
-          you log Amex transactions, or set them on{" "}
-          <Link href="/milestones" className="text-accent hover:underline">
-            Milestones
+          Amex counts these by posting date, so charges made after {safeLabel} may land in next month. Counts come from
+          this month&apos;s Amex entries on{" "}
+          <Link href="/transactions" className="text-accent hover:underline">
+            Transactions
           </Link>
-          .
+          {" "}— log every Amex charge there.
         </p>
       </div>
     </HudPanel>

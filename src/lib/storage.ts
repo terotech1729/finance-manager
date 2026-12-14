@@ -413,6 +413,28 @@ export function loadState(): AppState {
     changed = true;
   }
 
+  // Amex monthly milestones: this month's log is the source of truth (ShopWise logs one
+  // txn per voucher), so stale seeded or hand-set counters can't linger.
+  {
+    let goldN = 0, mrccN = 0, mrccAmt = 0;
+    for (const t of loadTransactions()) {
+      if ((t.date || "").slice(0, 7) !== mk || !t.amount) continue;
+      if (t.cardId === "amex_gold" && t.amount >= 1000) goldN++;
+      if (t.cardId === "amex_mrcc") {
+        mrccAmt += t.amount;
+        if (t.amount >= 1500) mrccN++;
+      }
+    }
+    goldN = Math.min(6, goldN);
+    mrccN = Math.min(4, mrccN);
+    if (st.goldThisMonthTxnsAt1k !== goldN || st.mrccThisCycleTxnsAt1500 !== mrccN || st.mrccThisCycleAmount !== mrccAmt) {
+      st.goldThisMonthTxnsAt1k = goldN;
+      st.mrccThisCycleTxnsAt1500 = mrccN;
+      st.mrccThisCycleAmount = mrccAmt;
+      changed = true;
+    }
+  }
+
   // MONTHLY (calendar month) — only reset calendar-month fields.
   // Do NOT reset mrccCycleSpend here: that tracks fee-waiver annual progress (₹1.5L).
   // Do NOT reset scapiaMonthlySpend here — Scapia lounge uses statement cycle (25→24).
