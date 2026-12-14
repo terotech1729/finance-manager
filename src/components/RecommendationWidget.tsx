@@ -985,6 +985,15 @@ export function RecommendationWidget({ onLogged }: Props) {
                     <Link href="/redemptions" className="text-accent hover:underline ml-1">details →</Link>
                   </div>
                 )}
+                <button
+                  type="button"
+                  className="btn-primary mt-2 text-xs py-1 px-3"
+                  onClick={() => onLog()}
+                  disabled={isAmexLogging && !amexPayPath}
+                  title={isAmexLogging && !amexPayPath ? "Pick how you paid with Amex above first" : undefined}
+                >
+                  <Icon.Plus size={14} /> Log {selectedRoute && selectedRoute !== best ? "selected" : "this"} expense
+                </button>
               </div>
             </div>
 
