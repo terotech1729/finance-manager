@@ -23,18 +23,20 @@ export function regalia5xBrand(merchant: string, category = ""): string | null {
 }
 
 export type SmartBuyKind = {
-  kind: "hotel" | "flight" | "bus" | "train" | "apple" | "gift" | "voucher" | "myntra" | "holiday";
+  kind: "hotel" | "flight" | "bus" | "train" | "apple" | "gift" | "voucher" | "myntra" | "holiday" | "adani" | "transfer";
   label: string;
   multiple: number;
 };
 
 /**
- * What SmartBuy pays for this kind of spend. Returns null when SmartBuy has no
- * accelerated rate for it. Gyftr vouchers are deliberately not offered as a route:
- * the brand list rotates and the voucher slice of the cap is only 3,000 RP.
+ * What SmartBuy pays for this kind of spend (direct bookings through the portal). Returns
+ * null when SmartBuy has no accelerated rate for it. Brand vouchers are separate:
+ * see `smartBuyVoucherBrand`.
  */
 export function regaliaSmartBuyKind(merchant: string, category = ""): SmartBuyKind | null {
   const t = `${merchant} ${category}`.toLowerCase();
+  if (/adani\s*one|adanione/.test(t)) return { kind: "adani", label: "AdaniOne", multiple: 10 };
+  if (/drivado|airport\s*(cab|taxi|transfer)/.test(t)) return { kind: "transfer", label: "Drivado airport transfers", multiple: 5 };
   if (/\btrain|irctc|rail|confirmtkt/.test(t)) return { kind: "train", label: "trains", multiple: 3 };
   if (/\bbus\b|redbus|abhibus/.test(t)) return { kind: "bus", label: "buses", multiple: 5 };
   if (/\bhotel|resort|\bstay\b|agoda|booking\.com|oyo|lodging/.test(t) && !/buffet|dining|restaurant|food/.test(t)) {
@@ -45,6 +47,37 @@ export function regaliaSmartBuyKind(merchant: string, category = ""): SmartBuyKi
   if (/\bapple\b|iphone|macbook|ipad|imagine\s*store|tresor/.test(t)) return { kind: "apple", label: "Apple (Imagine / Tresor)", multiple: 5 };
   if (/\bigp\b|ferns\s*n\s*petals|\bfnp\b|jockey|pharmeasy/.test(t)) return { kind: "gift", label: "IGP / FNP / Jockey / PharmEasy", multiple: 10 };
   return null;
+}
+
+/**
+ * Brands whose e-vouchers SmartBuy sells on the "Accelerated Rewards" tab (5X on Regalia Gold,
+ * voucher bonus capped at 3,000 RP a month inside the 4,000 SmartBuy cap, 2,000 a day) and that
+ * can be spent online. `feePct` is the convenience fee before GST where one is charged.
+ * Amazon Pay gift cards are an Insta Deal (1% off, base points only) — use the Amazon
+ * Shopping Voucher, which can't pay bills or recharges.
+ */
+const SMARTBUY_VOUCHER_BRANDS: { re: RegExp; label: string; feePct: number }[] = [
+  { re: /amazon(?!\s*pay)/, label: "Amazon Shopping", feePct: 3.5 },
+  { re: /flipkart/, label: "Flipkart", feePct: 2.5 },
+  { re: /swiggy/, label: "Swiggy", feePct: 0 },
+  { re: /zomato/, label: "Zomato", feePct: 0 },
+  { re: /\buber\b/, label: "Uber", feePct: 0 },
+  { re: /blinkit/, label: "Blinkit", feePct: 0 },
+  { re: /zepto/, label: "Zepto", feePct: 0 },
+  { re: /big\s*basket|bigbasket/, label: "BigBasket", feePct: 0 },
+  { re: /croma/, label: "Croma", feePct: 0 },
+  { re: /tata\s*cliq|tatacliq/, label: "Tata CLiQ", feePct: 0 },
+  { re: /\bajio\b/, label: "AJIO", feePct: 0 },
+  { re: /bookmyshow|\bbms\b/, label: "BookMyShow", feePct: 0 },
+  { re: /decathlon/, label: "Decathlon", feePct: 0 },
+  { re: /lenskart/, label: "Lenskart", feePct: 0 },
+  { re: /domino/, label: "Domino's", feePct: 0 },
+];
+
+export function smartBuyVoucherBrand(merchant: string, category = ""): { label: string; feePct: number } | null {
+  const t = `${merchant} ${category}`.toLowerCase();
+  if (/\bbill|recharge|utility|electricity|insurance|wallet/.test(t)) return null;
+  return SMARTBUY_VOUCHER_BRANDS.find((b) => b.re.test(t)) ?? null;
 }
 
 /** Was this spend actually booked through SmartBuy? (for the monthly bonus counter) */

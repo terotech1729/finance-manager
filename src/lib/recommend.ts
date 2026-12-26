@@ -28,6 +28,7 @@ import {
   regaliaNoPoints,
   regaliaSmartBuyKind,
   smartBuyBonusRp,
+  smartBuyVoucherBrand,
 } from "./regalia";
 import { MC_WORLD_DINING_PCT_OF_BILL, mastercardWorldDiningVenue } from "./mastercardBenefits";
 import { findCashkaro } from "./cashkaro";
@@ -2740,6 +2741,46 @@ function buildRegaliaRoutes(input: RecommendInput, amt: number, isForeign: boole
         ...(sb.kind === "flight" ? ["After the flight: SmartBuy → Regalia Gold Benefits → Boarding Edge → upload boarding pass"] : []),
       ],
     }));
+  }
+
+  const vb = !sb && !brand && ch !== "offline_pos" ? smartBuyVoucherBrand(merchant, category) : null;
+  if (vb) {
+    const headroomRp = Math.max(0, Math.min(3000, REGALIA_SMARTBUY_BONUS_CAP_RP - (input.regaliaSmartBuyBonusRp ?? 0)));
+    const fullBonus = smartBuyBonusRp(amt, 5);
+    const bonusRp = Math.min(fullBonus, headroomRp, 2000);
+    const feeInr = amt * (vb.feePct * 1.18) / 100;
+    const earnInr = baseInr + bonusRp * pv;
+    const net = earnInr - feeInr;
+    const pct = (net / amt) * 100;
+    if (net > baseInr) {
+      out.push(mkOption(amt, {
+        cardId: "hdfc_regalia_gold",
+        label: `HDFC SmartBuy → ${vb.label} voucher on Regalia Gold (5X ≈ ${pct.toFixed(2)}%${vb.feePct > 0 ? " after fee" : ""})`,
+        effectivePct: pct + (unlocks.inr / amt) * 100,
+        baseRewardInr: net,
+        bonusRewardInr: unlocks.inr,
+        worstCasePct: basePct - (vb.feePct * 1.18),
+        bestCasePct: pct,
+        pros: [
+          `5X on SmartBuy brand vouchers: ${(Math.floor(amt / 200) * REGALIA_BASE_RP_PER_200 + bonusRp).toLocaleString("en-IN")} RP ≈ ${inr(earnInr)} at ₹${pv}/RP`,
+          ...(vb.feePct > 0 ? [`Minus ${vb.feePct}% + GST convenience fee (${inr(feeInr)}) — already netted`] : []),
+          ...unlocks.notes,
+        ],
+        cons: [
+          bonusRp < fullBonus
+            ? `Only ${bonusRp.toLocaleString("en-IN")} of ${fullBonus.toLocaleString("en-IN")} bonus RP fit (vouchers 3,000 a month, SmartBuy 2,000 a day)`
+            : "Voucher bonus capped at 3,000 RP a month (≈₹30K of vouchers) and 2,000 a day",
+          `Pick the "Accelerated Rewards" listing, not "Insta Deals" (those pay base points only)`,
+          "Bonus points arrive within 90 working days",
+        ],
+        rationale: `Buy a ${vb.label} e-voucher on HDFC SmartBuy with Regalia Gold for 5X (≈6.25% at ₹${pv}/RP${vb.feePct > 0 ? `, minus the ${vb.feePct}% + GST fee` : ""}), then pay ${merchName} with the voucher.`,
+        steps: [
+          "Open SmartBuy → Brand Vouchers (opens Gyftr) and log in with your HDFC mobile number",
+          `Pick ${vb.label} on the Accelerated Rewards tab, voucher worth ${inr(amt)}, pay with Regalia Gold`,
+          `Redeem the code at ${vb.label} checkout`,
+        ],
+      }));
+    }
   }
 
   out.push(mkOption(amt, {
