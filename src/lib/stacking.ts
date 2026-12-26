@@ -29,6 +29,15 @@ export type GiftCardDeal = {
    */
   confidence: GiftCardConfidence;
   notes: string;
+  /** "store" = only at the brand's listed outlets; "online" = online and in store. */
+  redeem?: "store" | "online";
+  /** Fixed voucher values on sale; absent = any amount from `minFace`. */
+  denoms?: number[];
+  minFace?: number;
+  /** Most vouchers the brand accepts on one bill. */
+  maxPerBill?: number;
+  /** Brand redemption terms worth repeating on the route. */
+  terms?: string;
 };
 
 /**
@@ -86,12 +95,22 @@ export const GIFT_CARD_DEALS: GiftCardDeal[] = [
  * platform × card by `buildBrandGiftCardOptions`, not by the card-agnostic loop above.
  * Amex is declined on gyftr.com, so Amex reaches these brands only via Amazon or ShopWise.
  */
+const TITAN = /\btitan\b(?!\s*eye)/i;
+const TITAN_TERMS = "Titan vouchers: not valid on discounted items or the Nebula collection, single use";
+/** Gyftr Titan vouchers (also what SmartBuy opens): fixed values, listed Titan stores only. */
+const GYFTR_TITAN_DENOMS = [500, 1000, 2000, 5000, 10000];
 export const BRAND_GC_DEALS: GiftCardDeal[] = [
-  { store: "GyFTR", match: /\btitan\b(?!\s*eye)/i, merchantLabel: "Titan", discountPct: 8, confidence: "typical", notes: "gyftr.com Titan e-GC ~8% (Dec 2026). Amex cards are declined on gyftr.com." },
-  { store: "SmartBuy", match: /\btitan\b(?!\s*eye)/i, merchantLabel: "Titan", discountPct: 7.5, confidence: "typical", notes: "HDFC SmartBuy Gyftr Titan ~7.5% instant + 5X on Regalia Gold (Dec 2026). Some listings show 2% — enter the live % if so." },
-  { store: "CRED", match: /\btitan\b(?!\s*eye)/i, merchantLabel: "Titan", discountPct: 7, coinFunded: true, confidence: "typical", notes: "CRED Store Titan GC ~7% (seen up to 8.5%)." },
-  { store: "Amazon", match: /\btitan\b(?!\s*eye)/i, merchantLabel: "Titan", discountPct: 7, confidence: "typical", notes: "Amazon Titan e-GC with coupon ~7% (₹1,162 off ₹16,600, 27 Dec 2026); Amazon Pay ICICI adds 2% on gift cards." },
-  { store: "ShopWise", match: /\btitan\b(?!\s*eye)/i, merchantLabel: "Titan", discountPct: 0, confidence: "typical", notes: "Amex ShopWise Titan e-voucher — value is the Amex multiplier, not a discount." },
+  { store: "GyFTR", match: TITAN, merchantLabel: "Titan", discountPct: 8, confidence: "typical", redeem: "store", denoms: GYFTR_TITAN_DENOMS, maxPerBill: 5, terms: TITAN_TERMS,
+    notes: "gyftr.com Titan e-GC ~8% (Dec 2026). Listed Titan outlets only — not titan.co.in. Fixed values. Amex cards are declined on gyftr.com." },
+  { store: "SmartBuy", match: TITAN, merchantLabel: "Titan", discountPct: 7.5, confidence: "typical", redeem: "store", denoms: GYFTR_TITAN_DENOMS, maxPerBill: 5, terms: TITAN_TERMS,
+    notes: "HDFC SmartBuy → Gyftr Titan ~7.5% + 5X on Regalia Gold (Dec 2026). Same Gyftr voucher: listed Titan outlets only, fixed values." },
+  { store: "CRED", match: TITAN, merchantLabel: "Titan", discountPct: 7, coinFunded: true, confidence: "typical", maxPerBill: 5, terms: `${TITAN_TERMS}; CRED voucher: check whether it works on titan.co.in`,
+    notes: "CRED Store Titan GC ~7% (seen up to 8.5%)." },
+  { store: "Amazon", match: TITAN, merchantLabel: "Titan", discountPct: 7, confidence: "typical", redeem: "online", minFace: 500, maxPerBill: 5,
+    terms: `${TITAN_TERMS}; Amazon voucher: works on titan.co.in and in Titan World stores, usable 8 hours after purchase`,
+    notes: "Amazon Titan e-GC (Qwikcilver), any amount, ~7% with coupon (₹1,162 off ₹16,600, 27 Dec 2026); Amazon Pay ICICI adds 2% on gift cards." },
+  { store: "ShopWise", match: TITAN, merchantLabel: "Titan", discountPct: 0, confidence: "typical", maxPerBill: 5, terms: `${TITAN_TERMS}; ShopWise voucher: check whether it works online`,
+    notes: "Amex ShopWise Titan e-voucher — value is the Amex multiplier, not a discount." },
 ];
 
 /** Brand GC deals for this text (Settings overrides applied; ShopWise kept at 0%). */

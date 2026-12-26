@@ -31,7 +31,7 @@ import {
 } from "./regalia";
 import { MC_WORLD_DINING_PCT_OF_BILL, mastercardWorldDiningVenue } from "./mastercardBenefits";
 import { findCashkaro } from "./cashkaro";
-import { findBrandGcDeals, findGiftCardDeals, findWelcomeOffer, rankingGiftCardPct, isUnknownGiftCardBrand } from "./stacking";
+import { findBrandGcDeals, findGiftCardDeals, findWelcomeOffer, rankingGiftCardPct, isUnknownGiftCardBrand, type GiftCardDeal } from "./stacking";
 import { findRedemption } from "./redemptions";
 import { VISA_TIER_GUIDES } from "./visaBenefits";
 import { isBenefitClaimed } from "./benefitClaims";
@@ -4229,7 +4229,8 @@ function genericCardEval(
 function amexSplitVoucherBonus(
   input: RecommendInput,
   cardId: "amex_mrcc" | "amex_gold",
-  paid: number
+  paid: number,
+  maxVouchers = 5
 ): { inr: number; vouchers: number; note: string } {
   const daysLeft = daysLeftInMonth(input.today);
   const gold = cardId === "amex_gold";
@@ -4239,7 +4240,7 @@ function amexSplitVoucherBonus(
     ? (input.goldThisMonthTxnsAt1k ?? input.goldMonthlyTxnsDone ?? 0)
     : (input.mrccThisCycleTxnsAt1500 ?? input.mrccMonthlyTxnsDone ?? 0);
   const remaining = Math.max(0, need - done);
-  const vouchers = Math.min(remaining, Math.floor(paid / minTxn));
+  const vouchers = Math.min(remaining, Math.floor(paid / minTxn), Math.max(1, maxVouchers));
   let txnInr = 0;
   if (vouchers > 0 && (vouchers === remaining || remaining <= daysLeft + 1)) {
     txnInr = vouchers === remaining ? 580 : (580 * vouchers) / remaining;
@@ -4254,7 +4255,7 @@ function amexSplitVoucherBonus(
   }
   const n = Math.max(1, vouchers);
   const note = vouchers > 0
-    ? `${vouchers} separate voucher${vouchers > 1 ? "s" : ""} of ≥${inr(minTxn)} → ${vouchers === remaining ? `completes ${need}-txn part (+₹580)` : `${done + vouchers}/${need} txns (+${inr(txnInr)})`}${amtNote}${amexPostingRisk(daysLeft)}`
+    ? `${maxVouchers === 1 ? "One charge" : vouchers === 1 ? "One voucher" : `${vouchers} separate vouchers`} of ≥${inr(minTxn)} → ${vouchers === remaining ? `completes ${need}-txn part (+₹580)` : `${done + vouchers}/${need} txns (+${inr(txnInr)})`}${amtNote}${amexPostingRisk(daysLeft)}`
     : amtNote.replace(/^ \+ /, "");
   return { inr: txnInr + amtInr, vouchers: n, note };
 }
@@ -4262,8 +4263,9 @@ function amexSplitVoucherBonus(
 type GcPayer = { cardId: string; name: string; earnInr: number; bonusInr: number; earnPct: number; pros: string[]; cons: string[]; worstPct?: number; vouchers?: number };
 
 /** Which cards can pay for a brand GC on this platform, and what each earns on the paid amount. */
-function brandGcPayers(input: RecommendInput, store: string, paid: number): GcPayer[] {
+function brandGcPayers(input: RecommendInput, store: string, paid: number, maxVouchers = 5): GcPayer[] {
   const out: GcPayer[] = [];
+  if (paid <= 0) return out;
   const has = (id: string) => isRoutableCard(id) && !!getCardById(id);
   const pvOf = (id: string, d: number) => getCardById(id)?.pointValue ?? d;
   const add = (p: GcPayer) => { if (has(p.cardId)) out.push(p); };
@@ -4293,7 +4295,7 @@ function brandGcPayers(input: RecommendInput, store: string, paid: number): GcPa
     const pv = pvOf("amex_gold", 0.58);
     for (const [id, mult] of [["amex_gold", 5], ["amex_mrcc", 2]] as const) {
       const pct = (mult / 50) * pv * 100;
-      const split = amexSplitVoucherBonus(input, id, paid);
+      const split = amexSplitVoucherBonus(input, id, paid, maxVouchers);
       add({
         cardId: id, name: `${id === "amex_gold" ? "Amex Gold" : "Amex MRCC"} (ShopWise ${mult}X)`,
         earnInr: paid * pct / 100, bonusInr: split.inr, earnPct: pct, vouchers: split.vouchers,
@@ -4304,6 +4306,25 @@ function brandGcPayers(input: RecommendInput, store: string, paid: number): GcPa
     return out;
   }
 
+  if (store === "Direct") {
+    for (const id of ["amex_mrcc", "amex_gold"] as const) {
+      const m = amexSplitVoucherBonus(input, id, paid, 1);
+      add({ cardId: id, name: id === "amex_gold" ? "Amex Gold" : "Amex MRCC", earnInr: paid * AMEX_BASE_PCT / 100, bonusInr: m.inr, earnPct: AMEX_BASE_PCT,
+        pros: [`${AMEX_BASE_PCT.toFixed(2)}% base MR`, m.note].filter(Boolean), cons: ["Check the store takes Amex"] });
+    }
+    const unlocks = regaliaUnlocks(input, paid);
+    add({ cardId: "hdfc_regalia_gold", name: "Regalia Gold", earnInr: paid * 0.0125, bonusInr: unlocks.inr, earnPct: 1.25,
+      pros: ["1.25% base (5 RP/₹200)", ...unlocks.notes], cons: [] });
+    const bobPct = input.channel === "offline_pos" ? 0.75 : bob5xPct(input, paid);
+    add({ cardId: "bob_eterna", name: "BOB Eterna", earnInr: paid * bobPct / 100, bonusInr: 0, earnPct: bobPct, pros: [`${bobPct.toFixed(2)}%`], cons: [] });
+    if (input.amazonPayIciciIssued !== false) {
+      add({ cardId: "amazon_pay_icici", name: "Amazon Pay ICICI", earnInr: paid * 0.01, bonusInr: 0, earnPct: 1, pros: ["1%"], cons: [] });
+    }
+    const pv = pvOf("idfc_indigo", 0.45);
+    add({ cardId: "idfc_indigo", name: "IDFC IndiGo", earnInr: paid * 3 * pv / 100, bonusInr: 0, earnPct: 3 * pv, pros: [`${(3 * pv).toFixed(2)}%`], cons: [] });
+    return out;
+  }
+
   // GyFTR / CRED / Amazon: the card's normal earn on a gift-card purchase.
   if (store === "Amazon") {
     if (input.amazonPayIciciIssued !== false) {
@@ -4311,7 +4332,7 @@ function brandGcPayers(input: RecommendInput, store: string, paid: number): GcPa
         pros: ["2% cashback on Amazon gift-card purchases"], cons: ["Gift cards earn 2%, not the 5% Amazon shopping rate"] });
     }
     for (const id of ["amex_mrcc", "amex_gold"] as const) {
-      const split = amexSplitVoucherBonus(input, id, paid);
+      const split = amexSplitVoucherBonus(input, id, paid, maxVouchers);
       add({
         cardId: id, name: id === "amex_gold" ? "Amex Gold" : "Amex MRCC",
         earnInr: paid * AMEX_BASE_PCT / 100, bonusInr: split.inr, earnPct: AMEX_BASE_PCT, vouchers: split.vouchers,
@@ -4344,140 +4365,211 @@ function brandGcPayers(input: RecommendInput, store: string, paid: number): GcPa
   return out;
 }
 
-/**
- * Brand gift-card routes (e.g. Titan): every platform × every card that can pay there.
- * Value = voucher discount + card earn on the discounted price + milestone value.
- */
-function buildBrandGiftCardOptions(input: RecommendInput, amt: number, liveCredPct?: number): RouteOption[] {
-  const text = `${input.merchant || ""} ${input.category || ""}`;
-  const deals = findBrandGcDeals(text, input.giftCardRateOverrides || {});
-  if (!deals.length) return [];
-  const scored: { opt: RouteOption; total: number; store: string }[] = [];
-  for (const d0 of deals) {
-    const d = d0.store === "CRED" && liveCredPct ? { ...d0, discountPct: liveCredPct } : d0;
-    const discInr = (amt * d.discountPct) / 100;
-    const paid = amt - discInr;
-    for (const p of brandGcPayers(input, d.store, paid)) {
-      const total = discInr + p.earnInr + p.bonusInr;
-      if (total <= 0) continue;
-      const where =
-        d.store === "SmartBuy" ? "HDFC SmartBuy (Gyftr vouchers)" :
-        d.store === "ShopWise" ? "Amex ShopWise" :
-        d.store === "CRED" ? "CRED → Store" :
-        d.store === "Amazon" ? "Amazon (Gift Cards → Titan)" : "gyftr.com";
-      const splitStep = p.vouchers && p.vouchers > 1
-        ? `Buy it as ${p.vouchers} separate vouchers (separate checkouts) of about ${inr(Math.floor(paid / p.vouchers))} each`
-        : `Buy one ${d.merchantLabel} e-gift card worth ${inr(amt)}`;
-      scored.push({
-        store: d.store,
-        total,
-        opt: mkOption(amt, {
-          cardId: p.cardId,
-          label: `${d.store} ${d.merchantLabel} e-GC${d.discountPct > 0 ? ` (${d.discountPct}% off)` : ""} + ${p.name}`,
-          effectivePct: (total / amt) * 100,
-          baseRewardInr: discInr + p.earnInr,
-          bonusRewardInr: p.bonusInr,
-          worstCasePct: ((discInr + paid * (p.worstPct ?? p.earnPct) / 100) / amt) * 100,
-          pros: [
-            d.discountPct > 0 ? `${d.discountPct}% off the voucher (${inr(discInr)}) — you pay ${inr(paid)}` : "",
-            ...p.pros,
-          ],
-          cons: [
-            ...p.cons,
-            `Confirm on titan.co.in / the store that the ${d.merchantLabel} voucher can be used for this item, and how many vouchers one order accepts`,
-          ],
-          rationale: `Buy a ${d.merchantLabel} e-gift card on ${where}${d.discountPct > 0 ? ` at ${d.discountPct}% off` : ""} with ${p.name}, then pay ${d.merchantLabel} with the voucher: ${inr(discInr)} discount + ${inr(p.earnInr)} card earn${p.bonusInr > 0 ? ` + ${inr(p.bonusInr)} milestone value` : ""} ≈ ${((total / amt) * 100).toFixed(1)}% in total.`,
-          steps: [
-            `Open ${where} → ${d.merchantLabel}`,
-            splitStep,
-            `Pay with ${p.name.replace(/ \(.*\)$/, "")}`,
-            `Redeem the voucher code(s) at ${d.merchantLabel} checkout`,
-          ],
-        }),
-      });
-    }
+type GcLeg = { deal: GiftCardDeal; payer: GcPayer; face: number; vouchers: number; disc: number; paid: number; total: number };
+type GcPlan = { legs: GcLeg[]; rest: GcPayer | null; restAmt: number; total: number };
+
+const GC_WHERE: Record<string, string> = {
+  SmartBuy: "HDFC SmartBuy (opens Gyftr)",
+  ShopWise: "Amex ShopWise",
+  CRED: "CRED → Store",
+  Amazon: "Amazon (Gift Cards)",
+  GyFTR: "gyftr.com",
+};
+
+const val = (p: GcPayer | null) => (p ? p.earnInr + p.bonusInr : 0);
+
+/** Fewest fixed-denomination vouchers adding up to `total` (largest first). */
+function denomBreakdown(denoms: number[], total: number): number[] {
+  const out: number[] = [];
+  let left = total;
+  for (const d of [...denoms].sort((a, b) => b - a)) {
+    while (left >= d) { out.push(d); left -= d; }
   }
-  scored.sort((a, b) => b.total - a.total);
-  const perStore = new Map<string, number>();
-  const out: RouteOption[] = [];
-  for (const s of scored) {
-    const n = perStore.get(s.store) ?? 0;
-    if (n >= 2 || out.length >= 7) continue;
-    perStore.set(s.store, n + 1);
-    out.push(s.opt);
-  }
-  const split = bestBrandGcSplit(input, amt, deals.map((d) => (d.store === "CRED" && liveCredPct ? { ...d, discountPct: liveCredPct } : d)), scored[0]?.total ?? 0);
-  if (split) out.unshift(split);
   return out;
 }
 
-type GcLeg = { store: string; label: string; cardId: string; payer: GcPayer; disc: number; paid: number; total: number; face: number; pct: number };
-
-/**
- * Two-route split of one brand purchase (e.g. part on Amazon + MRCC to close the Amex
- * monthly bonuses, the rest on SmartBuy + Regalia). Milestones and caps saturate, so the
- * best mix can beat any single route. Legs must use different cards, otherwise per-card
- * milestone value would be counted twice. Suggested only when it clearly beats the best
- * single route.
- */
-function bestBrandGcSplit(input: RecommendInput, amt: number, deals: ReturnType<typeof findBrandGcDeals>, bestSingle: number): RouteOption | null {
-  if (amt < 3000 || deals.length === 0) return null;
-  const cache = new Map<number, GcLeg[]>();
-  const legsAt = (face: number): GcLeg[] => {
-    const hit = cache.get(face);
-    if (hit) return hit;
-    const legs: GcLeg[] = [];
-    for (const d of deals) {
-      const disc = (face * d.discountPct) / 100;
-      const paid = face - disc;
-      for (const p of brandGcPayers(input, d.store, paid)) {
-        legs.push({ store: d.store, label: d.merchantLabel, cardId: p.cardId, payer: p, disc, paid, face, pct: d.discountPct, total: disc + p.earnInr + p.bonusInr });
+/** Voucher totals reachable with at most maxN fixed-denomination vouchers: total → fewest vouchers. */
+function denomSums(denoms: number[], cap: number, maxN: number): Map<number, number> {
+  const all = new Map<number, number>();
+  let frontier = [0];
+  for (let n = 1; n <= maxN; n++) {
+    const next: number[] = [];
+    for (const s of frontier) {
+      for (const d of denoms) {
+        const t = s + d;
+        if (t > cap || all.has(t)) continue;
+        all.set(t, n);
+        next.push(t);
       }
     }
-    cache.set(face, legs);
-    return legs;
-  };
-  const step = Math.max(100, Math.ceil(amt / 150 / 100) * 100);
-  let best: { a: GcLeg; b: GcLeg; total: number } | null = null;
-  for (let x = step; x <= amt / 2; x += step) {
-    const A = legsAt(x);
-    const B = legsAt(amt - x);
-    for (const a of A) {
-      for (const b of B) {
-        if (a.cardId === b.cardId) continue;
-        const total = a.total + b.total;
-        if (!best || total > best.total) best = { a, b, total };
+    frontier = next;
+  }
+  return all;
+}
+
+/**
+ * Best single-platform plans and the best two-platform split for a brand purchase.
+ * The vouchers can't exceed the bill (unused balance lapses), at most `maxPerBill` vouchers fit
+ * on one bill, and whatever the vouchers don't cover is paid by card at checkout. Legs and the
+ * checkout card must all be different cards, so per-card milestone value is never counted twice.
+ */
+function brandGcPlans(input: RecommendInput, amt: number, deals: GiftCardDeal[]): { singles: GcPlan[]; pair: GcPlan | null } {
+  const maxPerBill = Math.min(...deals.map((d) => d.maxPerBill ?? 5));
+  const step = Math.max(100, Math.ceil(amt / 60 / 100) * 100);
+  const legs: GcLeg[] = [];
+  for (const d of deals) {
+    const keep = 1 - d.discountPct / 100;
+    const mrccGap = 20000 - (input.mrccThisCycleAmount ?? input.mrccMonthlyAmount ?? 0);
+    const keyFaces = [1000, 1500, mrccGap].filter((x) => x > 0).map((x) => Math.ceil(x / keep / 100) * 100);
+    const faces: [number, number][] = d.denoms
+      ? Array.from(denomSums(d.denoms, amt, maxPerBill).entries())
+      : [...Array.from({ length: Math.floor(amt / step) }, (_, i) => (i + 1) * step), ...keyFaces, amt]
+          .filter((f, i, a) => f >= (d.minFace ?? 500) && f <= amt && a.indexOf(f) === i)
+          .map((f) => [f, 1] as [number, number]);
+    for (const [face, nv] of faces) {
+      const disc = (face * d.discountPct) / 100;
+      const paid = face - disc;
+      for (const p of brandGcPayers(input, d.store, paid, maxPerBill)) {
+        const vouchers = Math.max(nv, p.vouchers ?? 1);
+        if (vouchers > maxPerBill) continue;
+        legs.push({ deal: d, payer: p, face, vouchers, disc, paid, total: disc + p.earnInr + p.bonusInr });
       }
     }
   }
-  if (!best || best.total < bestSingle + Math.max(50, amt * 0.003)) return null;
-  const [big, small] = best.a.face >= best.b.face ? [best.a, best.b] : [best.b, best.a];
-  const where = (s: string) =>
-    s === "SmartBuy" ? "HDFC SmartBuy (Gyftr vouchers)" : s === "ShopWise" ? "Amex ShopWise" : s === "CRED" ? "CRED → Store" : s === "Amazon" ? "Amazon (Gift Cards)" : "gyftr.com";
-  const card = (l: GcLeg) => l.payer.name.replace(/ \(.*\)$/, "");
-  const legLine = (l: GcLeg) =>
-    `${inr(l.face)} on ${l.store}${l.pct > 0 ? ` (${l.pct}% off)` : ""} + ${l.payer.name} → ${inr(l.total)}`;
-  const legStep = (l: GcLeg) =>
-    `${where(l.store)} → ${l.label}: ${l.payer.vouchers && l.payer.vouchers > 1 ? `${l.payer.vouchers} separate vouchers (separate checkouts) totalling` : "voucher worth"} ${inr(l.face)}, pay with ${card(l)}`;
-  const gain = best.total - bestSingle;
+  const restCache = new Map<number, GcPayer[]>();
+  const restBest = (r: number, used: string[]): GcPayer | null => {
+    if (r <= 0) return null;
+    let list = restCache.get(r);
+    if (!list) {
+      list = brandGcPayers(input, "Direct", r).sort((a, b) => b.earnInr + b.bonusInr - (a.earnInr + a.bonusInr));
+      restCache.set(r, list);
+    }
+    return list.find((p) => !used.includes(p.cardId)) ?? null;
+  };
+
+  const bestByRoute = new Map<string, GcPlan>();
+  for (const l of legs) {
+    const restAmt = amt - l.face;
+    const rest = restBest(restAmt, [l.payer.cardId]);
+    const plan: GcPlan = { legs: [l], rest, restAmt, total: l.total + val(rest) };
+    const k = `${l.deal.store}|${l.payer.cardId}`;
+    if (!bestByRoute.has(k) || plan.total > bestByRoute.get(k)!.total) bestByRoute.set(k, plan);
+  }
+  const singles = Array.from(bestByRoute.values()).sort((a, b) => b.total - a.total);
+
+  let pair: GcPlan | null = null;
+  for (let i = 0; i < legs.length; i++) {
+    const a = legs[i];
+    for (let j = i + 1; j < legs.length; j++) {
+      const b = legs[j];
+      if (a.payer.cardId === b.payer.cardId || a.face + b.face > amt || a.vouchers + b.vouchers > maxPerBill) continue;
+      const restAmt = amt - a.face - b.face;
+      const rest = restBest(restAmt, [a.payer.cardId, b.payer.cardId]);
+      const total = a.total + b.total + val(rest);
+      if (!pair || total > pair.total) pair = { legs: a.face >= b.face ? [a, b] : [b, a], rest, restAmt, total };
+    }
+  }
+  return { singles, pair };
+}
+
+function gcPlanOption(input: RecommendInput, amt: number, plan: GcPlan, opts: { prefix?: string; gainInr?: number; extraCons?: string[] } = {}): RouteOption {
+  const card = (p: GcPayer) => p.name.replace(/ \(.*\)$/, "");
+  const brand = plan.legs[0].deal.merchantLabel;
+  const legText = (l: GcLeg) =>
+    `${inr(l.face)} ${l.deal.store}${l.deal.discountPct > 0 ? ` (${l.deal.discountPct}% off)` : ""} + ${card(l.payer)}`;
+  const legLine = (l: GcLeg) => `${legText(l)} → ${inr(l.total)}`;
+  const legStep = (l: GcLeg) => {
+    const fixed = l.deal.denoms ? ` (${denomBreakdown(l.deal.denoms, l.face).map((d) => inr(d)).join(" + ")})` : "";
+    const sep = !l.deal.denoms && l.vouchers > 1 ? ` as ${l.vouchers} separate orders (one card charge each)` : "";
+    return `${GC_WHERE[l.deal.store] ?? l.deal.store} → ${brand}: ${inr(l.face)} of vouchers${fixed}${sep}, pay with ${card(l.payer)}`;
+  };
+  const restText = plan.rest && plan.restAmt > 0 ? `${inr(plan.restAmt)} by ${card(plan.rest)} at checkout` : "";
+  const split = plan.legs.length > 1;
+  const discounts = plan.legs.reduce((s, l) => s + l.disc, 0);
+  const earn = plan.legs.reduce((s, l) => s + l.payer.earnInr, 0) + (plan.rest?.earnInr ?? 0);
+  const bonus = plan.legs.reduce((s, l) => s + l.payer.bonusInr, 0) + (plan.rest?.bonusInr ?? 0);
+  const vouchers = plan.legs.reduce((s, l) => s + l.vouchers, 0);
+  const worst = discounts + plan.legs.reduce((s, l) => s + (l.paid * (l.payer.worstPct ?? l.payer.earnPct)) / 100, 0);
+  const terms = Array.from(new Set(plan.legs.flatMap((l) => (l.deal.terms ?? "").split("; ")).filter(Boolean)));
+  const main = plan.legs[0];
   return mkOption(amt, {
-    cardId: big.cardId,
-    label: `Split: ${inr(big.face)} ${big.store} + ${card(big)} · ${inr(small.face)} ${small.store} + ${card(small)}`,
-    effectivePct: (best.total / amt) * 100,
-    baseRewardInr: big.disc + big.payer.earnInr + small.disc + small.payer.earnInr,
-    bonusRewardInr: big.payer.bonusInr + small.payer.bonusInr,
-    worstCasePct: ((big.disc + small.disc + big.paid * (big.payer.worstPct ?? big.payer.earnPct) / 100 + small.paid * (small.payer.worstPct ?? small.payer.earnPct) / 100) / amt) * 100,
-    pros: [legLine(big), legLine(small), `${inr(gain)} more than the best single route`, ...small.payer.pros.slice(1), ...big.payer.pros.slice(1)],
-    cons: [
-      `${big.label} checkout must accept ${(big.payer.vouchers ?? 1) + (small.payer.vouchers ?? 1)} vouchers on one order — check the voucher limit first`,
-      `Log it as two expenses (${inr(big.face)} on ${card(big)}, ${inr(small.face)} on ${card(small)}) so each card's counters move`,
-      ...big.payer.cons.slice(0, 1),
-      ...small.payer.cons.slice(0, 1),
+    cardId: main.payer.cardId,
+    label: `${opts.prefix ?? ""}${split ? "Split: " : ""}${plan.legs.map(legText).join(" · ")}${restText ? ` · ${restText}` : ""}`,
+    effectivePct: (plan.total / amt) * 100,
+    baseRewardInr: discounts + earn,
+    bonusRewardInr: bonus,
+    worstCasePct: (worst / amt) * 100,
+    pros: [
+      ...(split ? plan.legs.map(legLine) : [`${main.deal.discountPct > 0 ? `${main.deal.discountPct}% off (${inr(main.disc)}) — you pay ${inr(main.paid)}` : "No discount on the voucher"}`]),
+      ...(restText ? [`${restText} → ${inr(val(plan.rest))}`] : []),
+      ...(opts.gainInr ? [`${inr(opts.gainInr)} more than the best single route`] : []),
+      ...plan.legs.flatMap((l) => l.payer.pros.slice(split ? 1 : 0)),
     ],
-    rationale: `Splitting beats any single route: ${legLine(big)}, and ${legLine(small)} — ${inr(best.total)} (${((best.total / amt) * 100).toFixed(1)}%) in total, ${inr(gain)} more than the best single route. The smaller leg is sized to fill a milestone or cap; the rest goes where the uncapped rate is highest.`,
-    steps: [legStep(big), legStep(small), `Redeem all voucher codes at ${big.label} checkout`],
+    cons: [
+      ...(opts.extraCons ?? []),
+      `${vouchers} voucher${vouchers > 1 ? "s" : ""} on one bill (limit ${main.deal.maxPerBill ?? 5}); vouchers can't exceed the bill — unused balance lapses`,
+      ...terms,
+      ...plan.legs.flatMap((l) => l.payer.cons.slice(0, 1)),
+      ...(split || restText ? [`Log each card's part as its own expense so every card's counters move`] : []),
+    ],
+    rationale: `${plan.legs.map(legLine).join("; ")}${restText ? `; ${restText} → ${inr(val(plan.rest))}` : ""} — ${inr(plan.total)} (${((plan.total / amt) * 100).toFixed(1)}%) in total.`,
+    steps: [
+      ...plan.legs.map(legStep),
+      `Redeem the voucher codes at ${brand} checkout${restText ? `, pay the remaining ${inr(plan.restAmt)} with ${card(plan.rest!)}` : ""}`,
+    ],
   });
 }
+
+/**
+ * Brand gift-card routes (e.g. Titan): every platform × card, the best two-platform split, and,
+ * when the purchase is online, an in-store plan if store-only vouchers would pay clearly more.
+ */
+function buildBrandGiftCardOptions(input: RecommendInput, amt: number, liveCredPct?: number): RouteOption[] {
+  const text = `${input.merchant || ""} ${input.category || ""}`;
+  const all = findBrandGcDeals(text, input.giftCardRateOverrides || {}).map((d) =>
+    d.store === "CRED" && liveCredPct ? { ...d, discountPct: liveCredPct } : d
+  );
+  if (!all.length || amt < 500) return [];
+  const online = input.channel !== "offline_pos";
+  const usable = online ? all.filter((d) => d.redeem !== "store") : all;
+  const margin = Math.max(50, amt * 0.003);
+  const out: RouteOption[] = [];
+
+  const best = (p: { singles: GcPlan[]; pair: GcPlan | null }) =>
+    p.pair && p.pair.total > (p.singles[0]?.total ?? 0) + margin ? p.pair : p.singles[0] ?? null;
+
+  let topTotal = 0;
+  if (usable.length) {
+    const { singles, pair } = brandGcPlans(input, amt, usable);
+    topTotal = singles[0]?.total ?? 0;
+    if (pair && pair.total > topTotal + margin) {
+      out.push(gcPlanOption(input, amt, pair, { gainInr: pair.total - topTotal }));
+      topTotal = pair.total;
+    }
+    const perStore = new Map<string, number>();
+    for (const s of singles) {
+      const st = s.legs[0].deal.store;
+      const n = perStore.get(st) ?? 0;
+      if (n >= 2 || out.length >= 7) continue;
+      perStore.set(st, n + 1);
+      out.push(gcPlanOption(input, amt, s));
+    }
+  }
+
+  if (online && usable.length < all.length) {
+    const storePlan = best(brandGcPlans(input, amt, all));
+    if (storePlan && storePlan.total > topTotal + margin && storePlan.legs.some((l) => l.deal.redeem === "store")) {
+      const brand = storePlan.legs[0].deal.merchantLabel;
+      out.unshift(gcPlanOption(input, amt, storePlan, {
+        prefix: `At a ${brand} store: `,
+        gainInr: topTotal > 0 ? storePlan.total - topTotal : undefined,
+        extraCons: [`${storePlan.legs.filter((l) => l.deal.redeem === "store").map((l) => l.deal.store).join(" / ")} vouchers work only at listed ${brand} stores, not online — buy the same item in-store`],
+      }));
+    }
+  }
+  return out;
+}
+
 
 function finalize(
   options: RouteOption[],
