@@ -4521,8 +4521,8 @@ function gcPlanOption(input: RecommendInput, amt: number, plan: GcPlan, opts: { 
 }
 
 /**
- * Brand gift-card routes (e.g. Titan): every platform × card, the best two-platform split, and,
- * when the purchase is online, an in-store plan if store-only vouchers would pay clearly more.
+ * Brand gift-card routes (e.g. Titan): every platform × card and the best two-platform split.
+ * Store-only vouchers are used only when the purchase itself is in-store.
  */
 function buildBrandGiftCardOptions(input: RecommendInput, amt: number, liveCredPct?: number): RouteOption[] {
   const text = `${input.merchant || ""} ${input.category || ""}`;
@@ -4534,9 +4534,6 @@ function buildBrandGiftCardOptions(input: RecommendInput, amt: number, liveCredP
   const usable = online ? all.filter((d) => d.redeem !== "store") : all;
   const margin = Math.max(50, amt * 0.003);
   const out: RouteOption[] = [];
-
-  const best = (p: { singles: GcPlan[]; pair: GcPlan | null }) =>
-    p.pair && p.pair.total > (p.singles[0]?.total ?? 0) + margin ? p.pair : p.singles[0] ?? null;
 
   let topTotal = 0;
   if (usable.length) {
@@ -4556,17 +4553,6 @@ function buildBrandGiftCardOptions(input: RecommendInput, amt: number, liveCredP
     }
   }
 
-  if (online && usable.length < all.length) {
-    const storePlan = best(brandGcPlans(input, amt, all));
-    if (storePlan && storePlan.total > topTotal + margin && storePlan.legs.some((l) => l.deal.redeem === "store")) {
-      const brand = storePlan.legs[0].deal.merchantLabel;
-      out.unshift(gcPlanOption(input, amt, storePlan, {
-        prefix: `At a ${brand} store: `,
-        gainInr: topTotal > 0 ? storePlan.total - topTotal : undefined,
-        extraCons: [`${storePlan.legs.filter((l) => l.deal.redeem === "store").map((l) => l.deal.store).join(" / ")} vouchers work only at listed ${brand} stores, not online — buy the same item in-store`],
-      }));
-    }
-  }
   return out;
 }
 
