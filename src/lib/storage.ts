@@ -94,6 +94,8 @@ export type AppState = {
   kiwiYearKey?: string;
   /** Date of the last statement-reported Neon spend applied by migration (see KIWI_NEON_SEED). */
   kiwiNeonSeed?: string;
+  /** Any Regalia Gold transaction logged — the one-off first-transaction ₹250 is then used up. */
+  regaliaHasTxn?: boolean;
   // SBI online-voucher year key (from sbiOnlineYearStart MD).
   sbiOnlineYearKey?: string;
   // SBI fee-waiver year key (from sbiFeeAnniversaryDate MD).
@@ -416,6 +418,10 @@ export function loadState(): AppState {
 
   // Amex monthly milestones: this month's log is the source of truth (ShopWise logs one
   // txn per voucher), so stale seeded or hand-set counters can't linger.
+  {
+    const hasRegalia = loadTransactions().some((t) => t.cardId === "hdfc_regalia_gold" && t.amount > 0);
+    if (hasRegalia && !st.regaliaHasTxn) { st.regaliaHasTxn = true; changed = true; }
+  }
   {
     const { gold, mrcc } = amexMonthTxns(loadTransactions(), todayLocal());
     const goldN = Math.min(6, gold.filter((t) => t.amount >= 1000).length);

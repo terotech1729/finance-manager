@@ -269,6 +269,7 @@ export type RecommendInput = {
   livePlusAccelCashbackUsedThisMonth?: number;
   /** Regalia Gold card-year spend (from issue date). */
   regaliaYtdSpend?: number;
+  regaliaHasTxn?: boolean;
   /** Regalia Gold spend this calendar quarter. */
   regaliaQuarterSpend?: number;
   regalia5xMonthSpend?: number;
@@ -2552,6 +2553,7 @@ function regaliaUnlocks(input: RecommendInput, amt: number): { inr: number; note
   const ytd = input.regaliaYtdSpend ?? 0;
   if (
     ytd === 0 &&
+    !input.regaliaHasTxn &&
     today <= new Date(`${REGALIA_FIRST_TXN_DEADLINE}T23:59:00`) &&
     !claimed(input, "regalia_first_txn_250")
   ) {

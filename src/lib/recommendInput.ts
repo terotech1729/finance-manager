@@ -62,6 +62,7 @@ export function buildRecommendInputFromState(st: AppState, req: RecommendRequest
     hsbcLivePlusYtdSpend: st.hsbcLivePlusYtdSpend,
     livePlusAccelCashbackUsedThisMonth: st.livePlusAccelCashbackUsedThisMonth,
     regaliaYtdSpend: st.regaliaYtdSpend,
+    regaliaHasTxn: st.regaliaHasTxn,
     regaliaQuarterSpend: st.regaliaQuarterSpend,
     regalia5xMonthSpend: st.regalia5xMonthSpend,
     regaliaSmartBuyBonusRp: st.regaliaSmartBuyBonusRp,
