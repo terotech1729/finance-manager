@@ -31,7 +31,7 @@ import {
 } from "./regalia";
 import { MC_WORLD_DINING_PCT_OF_BILL, mastercardWorldDiningVenue } from "./mastercardBenefits";
 import { findCashkaro } from "./cashkaro";
-import { findGiftCardDeals, findWelcomeOffer, rankingGiftCardPct, isUnknownGiftCardBrand } from "./stacking";
+import { findBrandGcDeals, findGiftCardDeals, findWelcomeOffer, rankingGiftCardPct, isUnknownGiftCardBrand } from "./stacking";
 import { findRedemption } from "./redemptions";
 import { VISA_TIER_GUIDES } from "./visaBenefits";
 import { isBenefitClaimed } from "./benefitClaims";
@@ -4222,6 +4222,191 @@ function genericCardEval(
 }
 
 /** Rank options by total ₹ return (feasible first), build the result. */
+/**
+ * Amex monthly-count value when a gift-card purchase is bought as separate vouchers
+ * (each voucher is its own card charge), plus the MRCC ₹20K amount share on the total.
+ */
+function amexSplitVoucherBonus(
+  input: RecommendInput,
+  cardId: "amex_mrcc" | "amex_gold",
+  paid: number
+): { inr: number; vouchers: number; note: string } {
+  const daysLeft = daysLeftInMonth(input.today);
+  const gold = cardId === "amex_gold";
+  const need = gold ? 6 : 4;
+  const minTxn = gold ? 1000 : 1500;
+  const done = gold
+    ? (input.goldThisMonthTxnsAt1k ?? input.goldMonthlyTxnsDone ?? 0)
+    : (input.mrccThisCycleTxnsAt1500 ?? input.mrccMonthlyTxnsDone ?? 0);
+  const remaining = Math.max(0, need - done);
+  const vouchers = Math.min(remaining, Math.floor(paid / minTxn));
+  let txnInr = 0;
+  if (vouchers > 0 && (vouchers === remaining || remaining <= daysLeft + 1)) {
+    txnInr = vouchers === remaining ? 580 : (580 * vouchers) / remaining;
+  }
+  let amtInr = 0;
+  let amtNote = "";
+  if (!gold) {
+    const closed = { ...input, mrccThisCycleTxnsAt1500: 4, mrccMonthlyTxnsDone: 4 };
+    const m = mrccMilestoneBonus(closed, paid);
+    amtInr = m?.inr ?? 0;
+    if (amtInr > 0) amtNote = (input.mrccThisCycleAmount ?? input.mrccMonthlyAmount ?? 0) + paid >= 20000 ? " + completes ₹20K amount (+₹580)" : ` + ${inr(amtInr)} toward ₹20K`;
+  }
+  const n = Math.max(1, vouchers);
+  const note = vouchers > 0
+    ? `${vouchers} separate voucher${vouchers > 1 ? "s" : ""} of ≥${inr(minTxn)} → ${vouchers === remaining ? `completes ${need}-txn part (+₹580)` : `${done + vouchers}/${need} txns (+${inr(txnInr)})`}${amtNote}${amexPostingRisk(daysLeft)}`
+    : amtNote.replace(/^ \+ /, "");
+  return { inr: txnInr + amtInr, vouchers: n, note };
+}
+
+type GcPayer = { cardId: string; name: string; earnInr: number; bonusInr: number; earnPct: number; pros: string[]; cons: string[]; worstPct?: number; vouchers?: number };
+
+/** Which cards can pay for a brand GC on this platform, and what each earns on the paid amount. */
+function brandGcPayers(input: RecommendInput, store: string, paid: number): GcPayer[] {
+  const out: GcPayer[] = [];
+  const has = (id: string) => isRoutableCard(id) && !!getCardById(id);
+  const pvOf = (id: string, d: number) => getCardById(id)?.pointValue ?? d;
+  const add = (p: GcPayer) => { if (has(p.cardId)) out.push(p); };
+
+  if (store === "SmartBuy") {
+    const pv = pvOf("hdfc_regalia_gold", 0.5);
+    const baseRp = Math.floor(paid / 200) * REGALIA_BASE_RP_PER_200;
+    const headroom = Math.max(0, Math.min(3000, 4000 - (input.regaliaSmartBuyBonusRp ?? 0)));
+    const bonusRp = Math.min(smartBuyBonusRp(paid, 5), headroom, 2000);
+    const unlocks = regaliaUnlocks(input, paid);
+    add({
+      cardId: "hdfc_regalia_gold", name: "Regalia Gold (SmartBuy 5X)",
+      earnInr: (baseRp + bonusRp) * pv, bonusInr: unlocks.inr, earnPct: (((baseRp + bonusRp) * pv) / paid) * 100,
+      worstPct: ((baseRp * pv) / paid) * 100,
+      pros: [`5X on SmartBuy vouchers: ${(baseRp + bonusRp).toLocaleString("en-IN")} RP ≈ ${inr((baseRp + bonusRp) * pv)} at ₹${pv}/RP`, ...unlocks.notes],
+      cons: [
+        bonusRp < smartBuyBonusRp(paid, 5) ? `Voucher bonus capped (3,000 RP/month, 2,000/day) — only ${bonusRp} bonus RP left` : "Voucher bonus capped at 3,000 RP a month (inside the 4,000 SmartBuy cap) and 2,000 a day",
+        "If the listing you pick shows 2% instead of 7.5%, enter that % — the 5X still applies",
+      ],
+    });
+    return out;
+  }
+
+  if (store === "ShopWise") {
+    const pv = pvOf("amex_gold", 0.58);
+    for (const [id, mult] of [["amex_gold", 5], ["amex_mrcc", 2]] as const) {
+      const pct = (mult / 50) * pv * 100;
+      const split = amexSplitVoucherBonus(input, id, paid);
+      add({
+        cardId: id, name: `${id === "amex_gold" ? "Amex Gold" : "Amex MRCC"} (ShopWise ${mult}X)`,
+        earnInr: paid * pct / 100, bonusInr: split.inr, earnPct: pct, vouchers: split.vouchers,
+        pros: [`${mult}X MR on ShopWise ≈ ${pct.toFixed(2)}%`, split.note].filter(Boolean),
+        cons: ["ShopWise may add a convenience fee on some brands — check the checkout total", "Bonus MR capped at 25,000 a month"],
+      });
+    }
+    return out;
+  }
+
+  // GyFTR / CRED / Amazon: the card's normal earn on a gift-card purchase.
+  if (store === "Amazon") {
+    if (input.amazonPayIciciIssued !== false) {
+      add({ cardId: "amazon_pay_icici", name: "Amazon Pay ICICI", earnInr: paid * 0.02, bonusInr: 0, earnPct: 2,
+        pros: ["2% cashback on Amazon gift-card purchases"], cons: ["Gift cards earn 2%, not the 5% Amazon shopping rate"] });
+    }
+    for (const id of ["amex_mrcc", "amex_gold"] as const) {
+      const split = amexSplitVoucherBonus(input, id, paid);
+      add({
+        cardId: id, name: id === "amex_gold" ? "Amex Gold" : "Amex MRCC",
+        earnInr: paid * AMEX_BASE_PCT / 100, bonusInr: split.inr, earnPct: AMEX_BASE_PCT, vouchers: split.vouchers,
+        pros: [`${AMEX_BASE_PCT.toFixed(2)}% base MR`, split.note].filter(Boolean),
+        cons: split.vouchers > 1 ? [`Place ${split.vouchers} separate Amazon orders so each is its own Amex charge`] : [],
+      });
+    }
+  } else if (input.amazonPayIciciIssued !== false) {
+    add({ cardId: "amazon_pay_icici", name: "Amazon Pay ICICI", earnInr: paid * 0.01, bonusInr: 0, earnPct: 1, pros: ["1% outside Amazon"], cons: [] });
+  }
+  {
+    const unlocks = regaliaUnlocks(input, paid);
+    add({ cardId: "hdfc_regalia_gold", name: "Regalia Gold", earnInr: paid * 0.0125, bonusInr: unlocks.inr, earnPct: 1.25,
+      pros: ["1.25% base (5 RP/₹200)", ...unlocks.notes], cons: ["5X only when the voucher is bought on SmartBuy"] });
+  }
+  {
+    const pct = bob5xPct(input, paid);
+    add({ cardId: "bob_eterna", name: "BOB Eterna", earnInr: paid * pct / 100, bonusInr: 0, earnPct: pct, worstPct: 0.75,
+      pros: [`${pct.toFixed(2)}% if BOB books the voucher as online shopping (5X)`],
+      cons: ["Gift-card sites may code as non-shopping → only 0.75%; check the points on the statement"] });
+  }
+  add({ cardId: "hsbc_live_plus", name: "HSBC Live+", earnInr: paid * 0.015, bonusInr: 0, earnPct: 1.5,
+    pros: ["1.5% cashback"], cons: ["Gift cards don't get the 10% shopping rate"] });
+  {
+    const pv = pvOf("idfc_indigo", 0.45);
+    const pct = 3 * pv;
+    add({ cardId: "idfc_indigo", name: "IDFC IndiGo", earnInr: paid * pct / 100, bonusInr: 0, earnPct: pct,
+      pros: [`3 BluChips/₹100 ≈ ${pct.toFixed(2)}%`], cons: ["BluChips only redeem on IndiGo flights"] });
+  }
+  return out;
+}
+
+/**
+ * Brand gift-card routes (e.g. Titan): every platform × every card that can pay there.
+ * Value = voucher discount + card earn on the discounted price + milestone value.
+ */
+function buildBrandGiftCardOptions(input: RecommendInput, amt: number, liveCredPct?: number): RouteOption[] {
+  const text = `${input.merchant || ""} ${input.category || ""}`;
+  const deals = findBrandGcDeals(text, input.giftCardRateOverrides || {});
+  if (!deals.length) return [];
+  const scored: { opt: RouteOption; total: number; store: string }[] = [];
+  for (const d0 of deals) {
+    const d = d0.store === "CRED" && liveCredPct ? { ...d0, discountPct: liveCredPct } : d0;
+    const discInr = (amt * d.discountPct) / 100;
+    const paid = amt - discInr;
+    for (const p of brandGcPayers(input, d.store, paid)) {
+      const total = discInr + p.earnInr + p.bonusInr;
+      if (total <= 0) continue;
+      const where =
+        d.store === "SmartBuy" ? "HDFC SmartBuy (Gyftr vouchers)" :
+        d.store === "ShopWise" ? "Amex ShopWise" :
+        d.store === "CRED" ? "CRED → Store" :
+        d.store === "Amazon" ? "Amazon (Gift Cards → Titan)" : "gyftr.com";
+      const splitStep = p.vouchers && p.vouchers > 1
+        ? `Buy it as ${p.vouchers} separate vouchers (separate checkouts) of about ${inr(Math.floor(paid / p.vouchers))} each`
+        : `Buy one ${d.merchantLabel} e-gift card worth ${inr(amt)}`;
+      scored.push({
+        store: d.store,
+        total,
+        opt: mkOption(amt, {
+          cardId: p.cardId,
+          label: `${d.store} ${d.merchantLabel} e-GC${d.discountPct > 0 ? ` (${d.discountPct}% off)` : ""} + ${p.name}`,
+          effectivePct: (total / amt) * 100,
+          baseRewardInr: discInr + p.earnInr,
+          bonusRewardInr: p.bonusInr,
+          worstCasePct: ((discInr + paid * (p.worstPct ?? p.earnPct) / 100) / amt) * 100,
+          pros: [
+            d.discountPct > 0 ? `${d.discountPct}% off the voucher (${inr(discInr)}) — you pay ${inr(paid)}` : "",
+            ...p.pros,
+          ],
+          cons: [
+            ...p.cons,
+            `Confirm on titan.co.in / the store that the ${d.merchantLabel} voucher can be used for this item, and how many vouchers one order accepts`,
+          ],
+          rationale: `Buy a ${d.merchantLabel} e-gift card on ${where}${d.discountPct > 0 ? ` at ${d.discountPct}% off` : ""} with ${p.name}, then pay ${d.merchantLabel} with the voucher: ${inr(discInr)} discount + ${inr(p.earnInr)} card earn${p.bonusInr > 0 ? ` + ${inr(p.bonusInr)} milestone value` : ""} ≈ ${((total / amt) * 100).toFixed(1)}% in total.`,
+          steps: [
+            `Open ${where} → ${d.merchantLabel}`,
+            splitStep,
+            `Pay with ${p.name.replace(/ \(.*\)$/, "")}`,
+            `Redeem the voucher code(s) at ${d.merchantLabel} checkout`,
+          ],
+        }),
+      });
+    }
+  }
+  scored.sort((a, b) => b.total - a.total);
+  const perStore = new Map<string, number>();
+  const out: RouteOption[] = [];
+  for (const s of scored) {
+    const n = perStore.get(s.store) ?? 0;
+    if (n >= 2 || out.length >= 7) continue;
+    perStore.set(s.store, n + 1);
+    out.push(s.opt);
+  }
+  return out;
+}
+
 function finalize(
   options: RouteOption[],
   input: RecommendInput,
@@ -4384,7 +4569,7 @@ function finalize(
   }
 
   // Live CRED % for a brand not in catalog.
-  if (liveCredPct != null && !moviesAlreadyHasGc && !isForeign) {
+  if (liveCredPct != null && !moviesAlreadyHasGc && !isForeign && !findBrandGcDeals(gcMatchText).some((d) => d.store === "CRED")) {
     const alreadyCred = options.some((o) => o.cardId === "giftcard" && /cred/i.test(o.label) && o.label.includes(`${liveCredPct}%`));
     if (!alreadyCred && gcDeals.every((d) => d.store !== "CRED" || rankingGiftCardPct(d, input.giftCardRateOverrides || {}, liveCredPct) == null)) {
       const ckBonus = ck && ck.zone === "reliable" ? (ck.min === ck.max ? ck.mid : ck.mid * 0.85) : 0;
@@ -4401,6 +4586,14 @@ function finalize(
         rationale: `Live CRED ${liveCredPct}% for ${merchLabel}.`,
         steps: [`CRED → Store → ${merchLabel} GC at ${liveCredPct}%`, "Pay with GC balance"],
       }));
+    }
+  }
+
+  if (!isForeign && !moviesAlreadyHasGc) {
+    const brandGc = buildBrandGiftCardOptions(input, amt, liveCredPct);
+    if (brandGc.length) {
+      options.push(...brandGc);
+      rankedAnyGc = true;
     }
   }
 

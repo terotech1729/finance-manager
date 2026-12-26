@@ -11,7 +11,7 @@
  * Only "volatile" deals or unknown brands require a live % prompt.
  */
 
-export type GiftCardStore = "CRED" | "CheQ" | "ShopWise" | "Brand" | "Woohoo" | "GyFTR" | "magicpin" | "Amazon";
+export type GiftCardStore = "CRED" | "CheQ" | "ShopWise" | "Brand" | "Woohoo" | "GyFTR" | "magicpin" | "Amazon" | "SmartBuy";
 
 /** How confidently we can rank without asking the user. */
 export type GiftCardConfidence = "stable" | "typical" | "volatile";
@@ -79,6 +79,29 @@ export const GIFT_CARD_DEALS: GiftCardDeal[] = [
   { store: "Brand", match: /pantaloons/i, merchantLabel: "Pantaloons", discountPct: 5, confidence: "typical", notes: "Amazon brand voucher." },
 ];
 
+/**
+ * Brand e-gift cards sold on several platforms, where the card that pays for the voucher
+ * matters as much as the discount (SmartBuy 5X on Regalia, ShopWise 5X/2X on Amex, Amazon 2%
+ * on Amazon Pay ICICI, Amex monthly counts when bought as separate vouchers). Ranked per
+ * platform × card by `buildBrandGiftCardOptions`, not by the card-agnostic loop above.
+ * Amex is declined on gyftr.com, so Amex reaches these brands only via Amazon or ShopWise.
+ */
+export const BRAND_GC_DEALS: GiftCardDeal[] = [
+  { store: "GyFTR", match: /\btitan\b(?!\s*eye)/i, merchantLabel: "Titan", discountPct: 8, confidence: "typical", notes: "gyftr.com Titan e-GC ~8% (Dec 2026). Amex cards are declined on gyftr.com." },
+  { store: "SmartBuy", match: /\btitan\b(?!\s*eye)/i, merchantLabel: "Titan", discountPct: 7.5, confidence: "typical", notes: "HDFC SmartBuy Gyftr Titan ~7.5% instant + 5X on Regalia Gold (Dec 2026). Some listings show 2% — enter the live % if so." },
+  { store: "CRED", match: /\btitan\b(?!\s*eye)/i, merchantLabel: "Titan", discountPct: 7, coinFunded: true, confidence: "typical", notes: "CRED Store Titan GC ~7% (seen up to 8.5%)." },
+  { store: "Amazon", match: /\btitan\b(?!\s*eye)/i, merchantLabel: "Titan", discountPct: 4, confidence: "typical", notes: "Amazon Titan e-GC ~4%; Amazon Pay ICICI adds 2% on gift cards." },
+  { store: "ShopWise", match: /\btitan\b(?!\s*eye)/i, merchantLabel: "Titan", discountPct: 0, confidence: "typical", notes: "Amex ShopWise Titan e-voucher — value is the Amex multiplier, not a discount." },
+];
+
+/** Brand GC deals for this text (Settings overrides applied; ShopWise kept at 0%). */
+export function findBrandGcDeals(text: string, overrides: Record<string, number> = {}): GiftCardDeal[] {
+  return BRAND_GC_DEALS.filter((d) => d.match.test(text)).map((d) => {
+    const ov = overrides[giftCardKey(d)];
+    return ov != null && Number.isFinite(ov) && ov >= 0 ? { ...d, discountPct: ov } : d;
+  });
+}
+
 export function giftCardKey(d: { store: GiftCardStore; merchantLabel: string }): string {
   return `${d.store}:${d.merchantLabel}`;
 }
@@ -124,7 +147,7 @@ export function isUnknownGiftCardBrand(merchant: string, category: string): bool
   if (!/online|fashion|electronics|shopping|apparel|movie|cinema|bookmyshow|pvr|cinepolis|gift/i.test(t)) {
     return false;
   }
-  return !GIFT_CARD_DEALS.some((d) => d.match.test(t));
+  return ![...GIFT_CARD_DEALS, ...BRAND_GC_DEALS].some((d) => d.match.test(t));
 }
 
 export function findGiftCardDeals(
@@ -154,7 +177,7 @@ export function findGiftCardDeals(
 /** Unique (store, merchant) deals for the Settings live-rate editor. */
 export function uniqueGiftCardDeals(): { key: string; store: GiftCardStore; merchantLabel: string; defaultPct: number }[] {
   const seen = new Map<string, { key: string; store: GiftCardStore; merchantLabel: string; defaultPct: number }>();
-  for (const d of GIFT_CARD_DEALS) {
+  for (const d of [...GIFT_CARD_DEALS, ...BRAND_GC_DEALS]) {
     const key = giftCardKey(d);
     if (!seen.has(key)) seen.set(key, { key, store: d.store, merchantLabel: d.merchantLabel, defaultPct: d.discountPct });
   }
