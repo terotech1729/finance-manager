@@ -24,6 +24,7 @@ import { findAnomalies } from "@/lib/anomalies";
 import { buildPlan, inferMonthlyCapacity } from "@/lib/planner";
 import { AskJarvis } from "@/components/AskJarvis";
 import { AmexChecklist } from "@/components/AmexChecklist";
+import { VisaPowerTravelTracker } from "@/components/VisaPowerTravelTracker";
 import type { Transaction, Holding } from "@/lib/types";
 import type { Trip } from "@/lib/travel/itinerary/trips";
 import type { Note } from "@/lib/notes";
@@ -320,6 +321,7 @@ export default function HomePage() {
       </HudPanel>
 
       <AmexChecklist state={state} today={todayLocal()} />
+      <VisaPowerTravelTracker today={todayLocal()} />
 
       <AskJarvis />
 

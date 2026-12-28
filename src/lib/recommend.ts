@@ -43,6 +43,18 @@ import {
   type MovieGiftCardOffer,
 } from "./movieGiftCards";
 import type { Card, RecommendationResult, RouteOption } from "./types";
+import { todayLocal } from "./utils";
+import {
+  VISA_PT_BASE_PCT,
+  VISA_PT_END,
+  VISA_PT_JETSETTER_INR,
+  VISA_PT_JETSETTER_SPEND,
+  VISA_PT_JETSETTER_TXNS,
+  VISA_PT_START,
+  VISA_PT_TAP_PCT,
+  isVisaCard,
+  visaPtActive,
+} from "./visaPowerTravel";
 
 /** Scapia combined V+R lounge unlock — ₹20k per billing cycle (statement day 24 → 25…24). */
 const SCAPIA_LOUNGE_MONTH_INR = 20000;
@@ -271,6 +283,8 @@ export type RecommendInput = {
   /** Regalia Gold card-year spend (from issue date). */
   regaliaYtdSpend?: number;
   regaliaHasTxn?: boolean;
+  /** Visa Power Travel Jetsetter progress per Visa card. */
+  visaPt?: Record<string, { txns: number; spend: number }>;
   /** Regalia Gold spend this calendar quarter. */
   regaliaQuarterSpend?: number;
   regalia5xMonthSpend?: number;
@@ -2863,6 +2877,53 @@ function applyForexNetting(options: RouteOption[], amt: number): void {
 }
 
 /**
+ * Visa Power Travel on foreign spends with a Visa card: 0.5% always, +10% for an in-person
+ * phone tap, and a paced share of the ₹10K Jetsetter bonus (20 txns + ₹1L on one card).
+ */
+function applyVisaPowerTravel(options: RouteOption[], input: RecommendInput, amt: number): void {
+  const todayStr = input.today ?? todayLocal();
+  if (amt < 1 || !visaPtActive(todayStr)) return;
+  const today = parseToday(input);
+  const inPerson = input.channel === "offline_pos";
+  for (const o of options) {
+    if (!isVisaCard(o.cardId) || /Visa Power Travel/.test(o.label)) continue;
+    const prog = input.visaPt?.[o.cardId] ?? { txns: 0, spend: 0 };
+    const base = (amt * VISA_PT_BASE_PCT) / 100;
+    const tap = inPerson ? (amt * VISA_PT_TAP_PCT) / 100 : 0;
+    let jet = 0;
+    let jetNote = "";
+    if (prog.txns < VISA_PT_JETSETTER_TXNS || prog.spend < VISA_PT_JETSETTER_SPEND) {
+      const share = thresholdShare(prog.spend, amt, VISA_PT_JETSETTER_SPEND, VISA_PT_JETSETTER_INR,
+        new Date(`${VISA_PT_START}T00:00:00`), new Date(`${VISA_PT_END}T23:59:00`), today);
+      const txnsAfter = Math.min(VISA_PT_JETSETTER_TXNS, prog.txns + 1);
+      jet = share.reachable ? share.inr : 0;
+      jetNote = `Jetsetter ₹10K: ${txnsAfter}/20 txns, ${inr(prog.spend + amt)} / ₹1L on this card` +
+        (jet > 0 ? ` → +${inr(jet)} share` : " — off pace by 31 Jan, not counted");
+    }
+    const add = base + tap + jet;
+    o.bonusRewardInr += add;
+    o.totalRewardInr += add;
+    o.effectivePct = (o.totalRewardInr / amt) * 100;
+    if (o.bestCasePct != null) o.bestCasePct += ((base + (amt * VISA_PT_TAP_PCT) / 100) / amt) * 100;
+    if (o.worstCasePct != null) o.worstCasePct += VISA_PT_BASE_PCT;
+    o.label = `${o.label} + Visa Power Travel${inPerson ? " (tap via Google Pay)" : ""}`;
+    o.pros = [
+      ...o.pros,
+      `Visa Power Travel: +0.5% (${inr(base)})${inPerson ? ` + 10% for tapping your phone (${inr(tap)})` : ""}`,
+      ...(jetNote ? [jetNote] : []),
+    ];
+    o.cons = [
+      ...o.cons,
+      inPerson
+        ? "The 10% needs a phone tap via Google Pay / Samsung Pay / Apple Pay / CRED / PhonePe — a physical card tap gets only 0.5%"
+        : "In person abroad? Tap your phone via Google Pay for +10%",
+      "Card must be registered on visapowertravel.com · ends 31 Jan 2027 or when Visa's stock runs out",
+    ];
+    if (inPerson) o.steps = [...o.steps, "Pay by tapping your phone (Google Pay / Apple Pay / CRED / PhonePe) with this card"];
+  }
+}
+
+/**
  * THE ENGINE: builds candidate RouteOptions, scores each by total ₹ return
  * (base reward + milestone/welcome marginal value), filters infeasible ones,
  * and returns the best + ranked alternatives.
@@ -5061,6 +5122,7 @@ function finalize(
   // made the list look "out of order" vs the % shown.
   const LIQ_WEIGHT: Record<string, number> = { cash: 1.0, flexible: 0.9, locked: 0.7 };
   if (isForeign) applyForexNetting(options, amt);
+  if (isForeign) applyVisaPowerTravel(options, input, amt);
   const unique = dedupeGiftCardOptions(options);
   // Keep distinct stacks per card (Agoda vs Booking vs Visa portal; CRED PVR vs Cinepolis).
   // Old bestByCard hid runner-up OTAs / GCs that share a cardId.

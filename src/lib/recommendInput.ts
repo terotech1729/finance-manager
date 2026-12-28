@@ -8,6 +8,7 @@ import { getLivePlusWelcomeSpend, loadTransactions, resolveScapiaCycleSpend, typ
 import type { RecommendInput } from "./recommend";
 import type { ChannelType } from "./categorize";
 import { todayLocal } from "./utils";
+import { visaPtProgress } from "./visaPowerTravel";
 
 export type RecommendRequest = {
   merchant: string;
@@ -76,6 +77,7 @@ export function buildRecommendInputFromState(st: AppState, req: RecommendRequest
     livePlusBogoUsedThisMonth: req.livePlusBogoUsedThisMonth ?? st.livePlusBogoUsedThisMonth,
     // Prefer logged Scapia spends in the 25→24 billing cycle over the settings counter.
     scapiaMonthlySpend: resolveScapiaCycleSpend(st, txns, on),
+    visaPt: Object.fromEntries(visaPtProgress(txns, on).map((p) => [p.cardId, { txns: p.txns, spend: p.spend }])),
     kiwiNeonCycleSpend: st.kiwiNeonCycleSpend,
 
     amazonPayIciciIssued: st.amazonPayIciciIssued,
